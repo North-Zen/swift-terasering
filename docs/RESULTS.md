@@ -75,15 +75,22 @@ This is presence of call sites plus the dynamic counts above. It is not a proof 
 ## 3. Wall time (Measured, indicative)
 
 `scripts/time-linux.sh`: 300000000 iterations of the loop, Linux aarch64 in the Podman VM, Swift 6.2.4, release build.
-Shared VM, no CPU pinning, so only the ratio between the builds is meaningful, and only roughly.
+Shared VM, no CPU pinning. Build A was built from commit `ce2de1f` in a separate worktree.
 
-| Build | Run 1 | Run 2 | Run 3 | Per iteration (mean) |
-| :-- | --: | --: | --: | --: |
-| A (not inlinable) | 13.321 s | 13.318 s | 13.323 s | about 44 ns |
-| B (`@inlinable`) | 1.515 s | 1.519 s | 1.515 s | about 5 ns |
+**Power state matters.** The first session was run with the Mac on battery or an unrecorded power state (not noted at
+the time). The second was run on AC power with Low Power Mode off (`pmset -g batt`: AC Power, `lowpowermode 0`).
 
-Measured: build B ran this loop about 8.8 times faster than build A. This is one synthetic loop on one machine; it is
-not a general speed claim for the library.
+| Build | Power | Run 1 | Run 2 | Run 3 | Mean | Per iteration |
+| :-- | :-- | --: | --: | --: | --: | --: |
+| A (not inlinable) | unrecorded | 13.321 s | 13.318 s | 13.323 s | 13.321 s | about 44 ns |
+| B (`@inlinable`) | unrecorded | 1.515 s | 1.519 s | 1.515 s | 1.516 s | about 5.1 ns |
+| A (not inlinable) | AC, Low Power off | 8.901 s | 8.400 s | 8.282 s | 8.528 s | about 28 ns |
+| B (`@inlinable`) | AC, Low Power off | 0.927 s | 0.938 s | 0.946 s | 0.937 s | about 3.1 ns |
+
+Ratio A to B: about 8.8 in the first session, about 9.1 on AC power. The absolute times differ by about 1.6 times
+between the sessions, so absolute times from one session must not be compared with the other. Build A also varied more
+on AC power (8.28 to 8.90 s) than before. This is one synthetic loop on one machine; it is not a general speed claim
+for the library. Measured: on this loop build B was about 9 times faster than build A in both sessions.
 
 ## 4. perf (Measured, indicative)
 
