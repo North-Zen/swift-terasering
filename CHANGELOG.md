@@ -1,0 +1,22 @@
+# Changelog
+
+All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
+release is tagged. Before 1.0.0 the public API may change in any minor version.
+
+## Unreleased
+
+First implementation of SPEC.md v0.1 in Swift.
+
+### Added
+- `Arena`: bump allocator over one block, noncopyable, offsets as results (SPEC section 3).
+- `Pool<Element>`: fixed capacity pool with generational handles and a LIFO free list (SPEC section 4).
+- `ScopeGuard`: runs a closure when its single owner ends.
+- Typed errors `ArenaError` and `PoolError` (typed `throws`, no existential boxing).
+- Conformance test that runs every case in `vectors/`.
+- Model-based randomized tests, AddressSanitizer run, and a pass/fail zero reference counting check.
+
+### Known limits
+- Thread safety is not provided: one owner, external synchronization if shared.
+- Capacity is fixed at creation. Element types must be `BitwiseCopyable`.
+- The hot methods are `@inlinable`, so their bodies are part of the module interface.
+- Tested on macOS and Linux only. Windows is not supported yet (a clear build error says so).

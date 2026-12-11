@@ -126,9 +126,24 @@ metadata (`memcpy@plt`, value witnesses). No retain, release, allocObject or mal
   models (fixed seed). Mutation check (Measured): changing the pool so that it ignores the generation, or so that it
   breaks the LIFO order, makes these tests fail, along with the unit tests that cover those rules.
 
+## 7. x86_64 Linux and CI (Measured)
+
+GitHub Actions run 48745621749 (https://github.com/North-Zen/swift-terasering/actions/runs/48745621749), runner
+`ubuntu-latest`, kernel `Linux 7.0.0-1020-azure x86_64`, containers `swift:6.2` (Swift 6.2.4) and `swift:6.4.3`
+(Swift 6.4.3), target x86_64-unknown-linux-gnu, date 2026-12-11:
+
+- 48 tests pass in debug, in release (`-enable-testing`) and under AddressSanitizer, on both toolchains.
+- `scripts/check-zero-arc.sh` PASS on both: counts identical for 1 and 100000 iterations (retain 0, release 3,
+  bridgeRetain 1, bridgeRelease 6, allocObject 1, slowAlloc 0), correct checksums, and no retain, release or allocation
+  entry point in the hot function (167 disassembly lines on 6.2.4, 166 on 6.4.3).
+- The macOS job (`macos-26`) also passed (tests in debug and in release).
+- Negative check (Measured): when the harness loop was changed to create a class instance each iteration,
+  `check-zero-arc.sh` reported FAIL (release 100003 vs 4, allocObject 100002 vs 3, and the hot function called
+  `swift_allocObject` and `swift_release`). So the check can fail.
+
 ## Not shown
 
-- Only aarch64 Linux and arm64 macOS were examined. x86_64 was not tested. Swift 6.4.3 was tested for call counts and disassembly only (not timing or perf).
+- Platforms examined: aarch64 Linux, x86_64 Linux and arm64 macOS. Not examined: Windows (unsupported), Android and WASI (the platform import exists, but nothing was built or run there), 32-bit targets. Swift 6.4.3 was tested for tests, call counts and disassembly, not for timing or perf. Timing and perf were measured on aarch64 only.
 - The counting shim does not run on macOS, so the dynamic counts exist for Linux only.
 - Debug builds were not examined. Only `-c release`.
 - `@inlinable` makes the bodies of the hot methods part of the module interface for clients (a source-compatibility
