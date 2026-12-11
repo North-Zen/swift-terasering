@@ -11,18 +11,18 @@ repository that anyone can re-run.
 
 | # | Requirement | Status | Evidence |
 | :-- | :-- | :-- | :-- |
-| 1 | Every case in `vectors/` passes | Met (Measured) | `ConformanceTests` runs all 16 cases (8 arena, 8 pool) on every CI run |
+| 1 | Every case in `vectors/` passes | Met (Measured) | `ConformanceTests` runs all 33 cases (16 arena, 17 pool) on every CI run |
 | 2 | Behavior matches a simple reference model on random input | Met (Measured) | `ModelTests` (fixed seed) and the coverage guided fuzz target `Fuzz/Fuzz.swift` (section "Fuzzing") |
 | 3 | No memory errors or leaks in library code | Met (Measured) | the whole test suite under AddressSanitizer (`scripts/asan-linux.sh`) and the fuzz target (also under AddressSanitizer) |
 | 4 | No reference counting or allocation in the hot path | Met for the harness loop (Measured) | [RESULTS.md](RESULTS.md); `scripts/check-zero-arc.sh` fails if the counts differ between 1 and 100000 iterations |
 | 5 | Builds and passes on the supported toolchains | Partly met | Linux: Swift 6.0, 6.1, 6.2, 6.4.3 (CI, x86_64). macOS: Swift 6.2 only |
-| 6 | The open points in the SPEC are decided | Not met | the owner has not yet decided points A1 to A8 of the Swift port notes kept with the SPEC |
+| 6 | The open points in the SPEC are decided | Met | points A1 to A8 of the Swift port notes were decided on 2026-12-11 and applied as SPEC.md revision 1 (revision history at the end of SPEC.md); the 17 proposed vectors are merged |
 | 7 | A second, independent implementation agrees with the vectors | Not met | only one implementation exists, so the vectors have not been checked by an independent reader |
 | 8 | Used in a real project for a period of time without API changes | Not met | no consumer has reported use yet |
 | 9 | Review by someone who did not write the code | Not met | no external review has happened |
 | 10 | Supported platform list is final | Not met | Windows is not supported (the library stops with a clear compile error); whether it stays out of scope for 1.0.0 is the owner's decision |
 
-Criteria 6 to 10 cannot be met by more testing. They need decisions or time from people.
+Criteria 7 to 10 cannot be met by more testing. They need decisions or time from people.
 
 ## What the evidence does not cover
 

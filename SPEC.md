@@ -1,4 +1,4 @@
-# Terasering Specification (v0.1, draft)
+# Terasering Specification (v0.1, draft, revision 1)
 
 Terasering is a small library of two allocators for hot paths: a bump **arena** and a typed **pool** with generational handles. This document is the language-neutral specification. Each language implements it natively (no shared core, no bindings). An implementation conforms when it passes every case in `vectors/` and meets the rules in sections 3 to 6.
 
@@ -27,7 +27,7 @@ Non-goals (v0):
 | Trivial type | A type whose values are plain bytes: no references, no ownership, no cleanup. |
 | Handle | A small value that names a pool slot: an index plus a generation. |
 
-All integers in this document are non-negative unless stated. "Fail" means the operation returns the named error and changes no state.
+All integers in this document are non-negative unless stated. A negative or out of range argument (for example a negative `capacity`, `size` or `align`, or a pool `capacity` above 4294967295) is `InvalidArgument`. Ports with unsigned argument types cannot represent such a value, so for them this case cannot occur. "Fail" means the operation returns the named error and changes no state.
 
 ## 3. Arena
 
@@ -38,7 +38,7 @@ An arena owns one block of `capacity` bytes and a cursor, the number of bytes co
 `create(capacity)`
 
 - `capacity` must be greater than 0, otherwise fail with `InvalidArgument`.
-- If the block cannot be obtained, fail with `OutOfMemory`.
+- If the block cannot be obtained, fail with `OutOfMemory`. Creation must use an allocation that reports failure to the caller instead of ending the program. Where the platform defers failure (overcommit), `OutOfMemory` may not be observable for a very large request. That is not a conformance failure.
 - The block start is aligned to at least 16 bytes.
 - Initial state: `used = 0`. Block contents are unspecified.
 
@@ -49,6 +49,8 @@ An arena owns one block of `capacity` bytes and a cursor, the number of bytes co
 Preconditions, checked in this order:
 1. `size` must be greater than 0, otherwise `InvalidArgument`.
 2. `align` must be a power of two, greater than 0 and at most 16, otherwise `InvalidArgument`.
+
+Both failures give the same error, so the order between them is not observable. Both preconditions are checked before the algorithm below, so an invalid argument is reported as `InvalidArgument` even when the arena is full.
 
 Algorithm:
 1. `start = alignUp(used, align)`
@@ -91,7 +93,7 @@ Each slot has: an element value, an `occupied` flag, and a `generation` counter.
 `create(capacity)`
 
 - `capacity` must be at least 1 and at most 4294967295, otherwise `InvalidArgument`.
-- If the memory cannot be obtained, fail with `OutOfMemory`.
+- If the memory cannot be obtained, fail with `OutOfMemory` (same rule as section 3.1 for allocations that report failure and for overcommit). The maximum is a limit of the handle format, not a promise that a pool of that capacity can be created: creation is O(capacity) and the bookkeeping of a very large pool needs many gigabytes, so `OutOfMemory` is expected there.
 - The free list is a stack. Initially slot 0 is on top, then slot 1, and so on up to `capacity - 1`.
 
 ### 4.4 Operations
@@ -122,7 +124,7 @@ Each slot has: an element value, an `occupied` flag, and a `generation` counter.
 
 - Free slots are reused in LIFO order: the most recently freed slot is the next one allocated. The vectors depend on this.
 - A handle never refers to a value other than the one it was issued for, except after the 32-bit generation of its slot wraps (after 4294967296 frees of that single slot). This limit must be documented by implementations.
-- All operations are O(1), except `reset`, which is O(capacity).
+- All operations are O(1), except `create` and `reset`, which are O(capacity).
 
 ### 4.6 Release
 
@@ -151,7 +153,8 @@ Names in this document are the canonical operation names: `create`, `alloc`, `re
 An implementation conforms when:
 1. It passes every case in `vectors/arena.json` and `vectors/pool.json`.
 2. It documents the behaviors listed under non-guarantees.
-3. It includes a check of guarantee 5.1 and 5.2 appropriate to its language (for example call counts, disassembly or a profiler), with the toolchain version recorded.
+3. It includes a check of guarantee 5.1 and 5.2 appropriate to its language (for example call counts, disassembly or a profiler), with the toolchain version recorded. Runtime counters always show start-up constants, so "zero per iteration" means: the count for a run of at least 100000 iterations equals the count for a run of 1 iteration. The loop must also check, for example with a checksum, that no error path ran, so that it measures the success path.
+4. It tests the generation wrap rule (sections 4.4 and 4.5) by any means, for example a test-only way to set a slot's generation, because no vector can run 4294967296 frees.
 
 ### 7.1 Vector format
 
@@ -172,7 +175,7 @@ Each file has `suite` (`"arena"` or `"pool"`) and `cases`. Each case has `name`,
 | `count` | none | `{"value": n}` |
 | `reset` | none | `{"ok": true}` |
 
-A `handle` argument is either a name bound earlier with `as`, or a literal `{"index": i, "generation": g}`. Pool element values are integers. A failing op has `expect` of the form `{"error": "<Name>"}`. Creation errors are tested by cases that set `create_error`, with no `ops`: `{"capacity": 0, "create_error": "InvalidArgument"}`.
+A `handle` argument is either a name bound earlier with `as`, or a literal `{"index": i, "generation": g}`. Pool element values are integers, and vector values fit in a signed 32-bit integer, so every port can use its natural integer type. A case may carry a `note` field, and readers ignore unknown fields. A port whose argument type cannot hold a value used in a case (for example 4294967296 as a capacity in a language with 32-bit integers) may skip that case and must say so in its report. A failing op has `expect` of the form `{"error": "<Name>"}`. Creation errors are tested by cases that set `create_error`, with no `ops`: `{"capacity": 0, "create_error": "InvalidArgument"}`.
 
 ## 8. Open questions
 
@@ -181,3 +184,7 @@ A `handle` argument is either a name bound earlier with `as`, or a literal `{"in
 3. Should the pool offer an iterator over occupied slots? Not in v0.
 4. A growable pool and a chain of arenas are deliberately left out of v0.
 5. The license of the implementations is not decided.
+
+## Revision history
+
+- Revision 1 (2026-12-11): decisions from the first port (Swift): negative and out of range arguments, the unobservable check order, fallible allocation and overcommit, the cost of pool creation, the range of vector values, the wrap test requirement and the definition of "zero per iteration". Added 17 vectors. No change to the behavior of any operation.

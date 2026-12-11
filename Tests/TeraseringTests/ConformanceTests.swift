@@ -24,7 +24,7 @@ private func errorName(_ e: PoolError) -> String {
 @Suite struct ConformanceTests {
     @Test func arenaVectors() throws {
         let cases = try loadVectors("arena")
-        #expect(cases.count == 8)
+        #expect(cases.count == 16)
         for c in cases {
             if let want = c.createError {
                 do { _ = try Arena(capacity: c.capacity); Issue.record("\(c.name): expected \(want)") }
@@ -57,7 +57,7 @@ private func errorName(_ e: PoolError) -> String {
 
     @Test func poolVectors() throws {
         let cases = try loadVectors("pool")
-        #expect(cases.count == 8)
+        #expect(cases.count == 17)
         for c in cases {
             if let want = c.createError {
                 do { _ = try Pool<Int>(capacity: c.capacity); Issue.record("\(c.name): expected \(want)") }

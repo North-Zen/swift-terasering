@@ -10,6 +10,7 @@ release is tagged. Before 1.0.0 the public API may change in any minor version.
   sanitizer run and the zero reference counting check pass on Linux with Swift 6.0 and 6.1 as well.
 
 ### Added
+- SPEC.md revision 1 and 17 more conformance vectors (33 cases in total). Decisions only; no operation changed behavior.
 - Coverage guided fuzz target (`Fuzz/Fuzz.swift`, `scripts/fuzz-linux.sh`), run in CI for 60 seconds on every push.
 - `docs/STABILITY.md`: the requirements for 1.0.0 and where each one stands.
 
