@@ -5,6 +5,9 @@ implements it, and changes to the meaning of an operation belong in the specific
 
 ## Checks that must pass
 
+- `./scripts/verify.sh` runs the repository rules, the hook tests, the build and all tests. Add `--linux` to also run
+  the Linux checks below in a container. It lists any check it did not run.
+
 - `./scripts/test.sh` (or `swift test`): unit tests, model-based tests and the conformance test over `vectors/`.
 - Linux, from the repository root, with a Swift container image:
   `podman run --rm -v "$PWD":/src:ro swift:6.2 sh /src/scripts/asan-linux.sh`

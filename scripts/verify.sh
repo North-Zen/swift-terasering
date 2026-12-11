@@ -1,0 +1,46 @@
+#!/bin/sh
+# One command that says whether a change is good to push.
+#
+#   ./scripts/verify.sh            local checks: repository rules, hook tests, build and all tests
+#   ./scripts/verify.sh --linux    the same, plus the Linux checks (AddressSanitizer and the zero reference counting
+#                                  check) in a swift:6.2 container with podman. Needs a running podman machine.
+#
+# Exit 0 means every step that ran passed. Steps that were not run are listed at the end, so a pass never hides a
+# skipped check. The CI workflow runs the Linux checks on every push in any case (x86_64, Swift 6.2 and 6.4.3).
+cd "$(dirname "$0")/.." || exit 1
+LINUX=0; [ "${1:-}" = "--linux" ] && LINUX=1
+fail=0; skipped=""
+
+step() { printf '\n== %s\n' "$1"; }
+ok()   { printf 'PASS  %s\n' "$1"; }
+bad()  { printf 'FAIL  %s\n' "$1"; fail=1; }
+
+step "Repository rules: no em dash or en dash in tracked text files"
+EM=$(printf '\342\200\224'); EN=$(printf '\342\200\223')
+if LC_ALL=C git grep -nI -e "$EM" -e "$EN" -- . ':!vectors' ':!*.png' | head -5 | grep .; then bad "dashes found (lines above)"; else ok "no dashes"; fi
+
+step "Hook tests"
+./scripts/test-hooks.sh >/tmp/verify-hooks.log 2>&1 && ok "hook tests" || { tail -5 /tmp/verify-hooks.log; bad "hook tests"; }
+
+step "Build and tests (this machine)"
+./scripts/test.sh >/tmp/verify-tests.log 2>&1; rc=$?
+grep -E 'Test run with|error:|✘' /tmp/verify-tests.log | head -5
+[ $rc -eq 0 ] && ok "swift tests" || bad "swift tests (see /tmp/verify-tests.log)"
+
+if [ $LINUX -eq 1 ]; then
+  if ! command -v podman >/dev/null 2>&1 || ! podman info >/dev/null 2>&1; then
+    bad "podman is not available or the machine is not running (start it with: podman machine start)"
+  else
+    for s in asan-linux check-zero-arc; do
+      step "Linux: $s (swift:6.2 container)"
+      podman run --rm -v "$PWD":/src:ro docker.io/library/swift:6.2 sh /src/scripts/$s.sh >/tmp/verify-$s.log 2>&1 \
+        && ok "$s" || { tail -8 /tmp/verify-$s.log; bad "$s"; }
+    done
+  fi
+else
+  skipped="Linux checks (AddressSanitizer, zero reference counting). Run with --linux, or rely on CI."
+fi
+
+printf '\n'
+[ -n "$skipped" ] && printf 'NOT RUN: %s\n' "$skipped"
+if [ $fail -eq 0 ]; then echo "VERIFY: PASS"; else echo "VERIFY: FAIL"; exit 1; fi
