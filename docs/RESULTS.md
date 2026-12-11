@@ -435,6 +435,20 @@ actor or a global stores to an `async` function. Two `known-hole-borrowed-*` com
 fail once the compiler refuses it. Patterns the review tried that the compiler refused or that trapped correctly: 13,
 listed in the review's report (kept with the experiment, not in this repository).
 
+**Second adversarial review (a separate AI session, on the fixed tree).** 23 patterns. Refused by the compiler or
+trapped correctly: a write while a `Span` view is alive, two views at once, temporary arenas, `take()` while a span is
+alive, generic and existential wrappers, `discard` outside the module, class holders, `swap` then `consume` in an actor
+(trapped in `deinit`), detached tasks capturing an arena, `DispatchQueue.concurrentPerform`, and actor or global arenas
+passed to nonisolated async functions in Swift 6 mode. Found: in Swift 5 language mode, or in Swift 6 mode with
+`@preconcurrency import Terasering`, the compiler lets two threads share an arena (no diagnostic, or a warning), and
+the cursor and the live-span count race. Measured here again: 75 to 1959 spans per run saw the other thread's writes
+(Swift 6.2.4 and 6.4.3, three runs each), and on 6.4.3 neither `.treatWarning("SendingRisksDataRace", as: .error)` nor
+`.treatAllWarnings(as: .error)` turned the warning back into an error (on 6.2.4 both did). Root cause: `allocate` and
+the span's `init` and `deinit` write the block through a shared borrow without synchronization, which is sound only
+while the compiler keeps the arena on one thread. Not changed in the code: documented as a condition of the guarantees
+with a CI check, and recorded by `known-hole-preconcurrency-import`. An atomic cursor and count would close it at a cost
+on every allocation; left as a decision for later.
+
 **Second review (read only, a separate AI session).** It found, among others: the USAGE actor example crashed on a
 reentrant call (`take()!`), a setter that let a write happen under a live `Span` view, exit tests that accepted any
 failure and depended on sleeps, stale text, and claims without labels. All were fixed in this change: the example now

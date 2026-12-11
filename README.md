@@ -45,6 +45,17 @@ The compiler also:
 - rejects using an `Arena` or a `Pool` after it was moved into a concurrent task (so one cannot be shared), and accepts the move itself,
 - rejects giving a `Pool<Int>` handle to a `Pool<Float>`.
 
+**Conditions for the guarantees.** Safe mode's promises hold for client code built in Swift 6 language mode (the
+default for a package with `swift-tools-version: 6.0` or later) that does not write `@preconcurrency import
+Terasering`. Either one switches off the compiler's refusal to share an `Arena` between threads (an error becomes a
+warning, or nothing), and two threads then allocate from the same cursor and update the same live-span count without
+synchronization: allocations overlap and the trap can be missed (Measured, Swift 6.2.4 and 6.4.3: 75 to 1959 spans per
+run saw another thread's writes; on 6.4.3 not even `.treatAllWarnings(as: .error)` turns the warning back into an
+error). Check it in CI, for example `! grep -rn "@preconcurrency import Terasering" Sources`. The check
+`known-hole-preconcurrency-import` records the case. Making the cursor and the count atomic would close it at a cost on
+every allocation; that is not done (Assessment: it would trade the main purpose of the library for code that opted out
+of the compiler's checks).
+
 **Known hole in Swift itself (Measured, Swift 6.2.4 and 6.4.3).** An actor (or a global actor) that passes its stored
 `Arena` or `Pool` as an argument to an `async` function, and replaces or destroys it in another call while that
 function waits, makes the function use freed memory. This is not specific to Terasering: the same happens with any

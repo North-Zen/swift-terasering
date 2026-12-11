@@ -117,6 +117,16 @@ The arena is a local while it is in use, so the compiler checks every borrow of 
 actor's property holds `nil` meanwhile, so another call can neither reset nor replace the arena under a live span.
 Unsafe mode works anywhere, under your own rules.
 
+## Build settings that the guarantees need
+
+Build the code that uses Terasering in Swift 6 language mode, and do not write `@preconcurrency import Terasering`.
+Swift 5 mode, or that import, lets two threads share an arena without an error, and then allocations can overlap
+(README, "Conditions for the guarantees"). A line for CI:
+
+```sh
+! grep -rn "@preconcurrency import Terasering" Sources
+```
+
 ## Moving to another task
 
 An `Arena` or a `Pool` has one owner. You can move it to another task, and the compiler rejects any use that would

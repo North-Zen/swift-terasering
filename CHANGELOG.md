@@ -34,6 +34,11 @@ release is tagged. Before 1.0.0 the public API may change in any minor version.
 
 ### Found, not fixable in this library
 
+- Safe mode needs Swift 6 language mode and no `@preconcurrency import Terasering` in the client. With either, the
+  compiler lets two threads share an arena (a warning or nothing instead of an error; on Swift 6.4.3 not even
+  `.treatAllWarnings(as: .error)` restores the error), the cursor and the live-span count race, and allocations
+  overlap (Measured, Swift 6.2.4 and 6.4.3). Documented as a condition, with a CI check, in README and USAGE; recorded
+  by `known-hole-preconcurrency-import`. Found by a second adversarial review on 2026-12-12.
 - An actor that passes its stored `Arena` or `Pool` to an `async` function, and replaces or destroys it in another
   call during that function's `await`, makes the function use freed memory (AddressSanitizer: heap-use-after-free).
   The same program with a 10 line noncopyable type and no library behaves the same (Measured, Swift 6.2.4 and 6.4.3,
