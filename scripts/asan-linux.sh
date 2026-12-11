@@ -14,4 +14,10 @@ echo "exit with leak detection on: $?"
 grep -E 'Test run with|✘' /tmp/asan.log | head -3
 echo "leak stack frames from Terasering code:"
 grep -E '^\s+#[0-9]+ ' /tmp/asan.log | grep -E 's10Terasering' || echo "(none)"
-ASAN_OPTIONS=allocator_may_return_null=1:detect_leaks=0 swift test --sanitize=address --scratch-path /tmp/b-asan 2>&1 | grep -E 'Test run with|✘|ERROR'
+ASAN_OPTIONS=allocator_may_return_null=1:detect_leaks=0 swift test --sanitize=address --scratch-path /tmp/b-asan > /tmp/asan2.log 2>&1
+STATUS=$?
+grep -E 'Test run with|✘|ERROR' /tmp/asan2.log
+echo "exit with leak detection off: $STATUS"
+# The pass/fail result is the run with leak detection off, plus the absence of Terasering frames in leak stacks.
+if grep -E '^\s+#[0-9]+ ' /tmp/asan.log | grep -qE 's10Terasering'; then STATUS=1; fi
+exit $STATUS

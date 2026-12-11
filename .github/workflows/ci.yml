@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux, Swift ${{ matrix.swift }}
+    runs-on: ubuntu-latest
+    container: swift:${{ matrix.swift }}
+    strategy:
+      fail-fast: false
+      matrix:
+        swift: ["6.2", "6.4.3"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain and machine
+        run: swift --version && uname -srm
+      - name: Tests (debug)
+        run: swift test
+      - name: Tests (release, with testing enabled)
+        run: swift test -c release -Xswiftc -enable-testing --scratch-path .build-release
+      - name: Tests under AddressSanitizer
+        run: |
+          ln -s "$GITHUB_WORKSPACE" /src
+          sh scripts/asan-linux.sh
+      - name: Zero reference counting check
+        run: |
+          [ -e /src ] || ln -s "$GITHUB_WORKSPACE" /src
+          sh scripts/check-zero-arc.sh /src
+
+  macos:
+    name: macOS
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version
+      - name: Tests (debug)
+        run: swift test
+      - name: Tests (release, with testing enabled)
+        run: swift test -c release -Xswiftc -enable-testing
