@@ -34,10 +34,10 @@ private func sumInOtherTask(_ arena: consuming sending Arena) async -> Int {
         var z = try a.allocateBytes(size: 8, align: 8)
         x[0] = 11; x[1] = 22
         y[0] = 1; y[1] = 2; y[2] = 3
-        z.storeBytes(of: 99 as UInt64, toByteOffset: 0, as: UInt64.self)
+        z[0] = 99; z[7] = 7
         #expect(x[0] == 11 && x[1] == 22)
         #expect(y[0] == 1 && y[2] == 3)
-        #expect(z.unsafeLoad(fromByteOffset: 0, as: UInt64.self) == 99)
+        #expect(z.count == 8 && z[0] == 99 && z[7] == 7)
     }
 
     @Test func spansAreAlignedAndFollowTheCursor() throws {

@@ -13,7 +13,7 @@ repository that anyone can re-run.
 | :-- | :-- | :-- | :-- |
 | 1 | Every case in `vectors/` passes | Met (Measured) | `ConformanceTests` runs all 33 cases (16 arena, 17 pool) on every CI run |
 | 2 | Behavior matches a simple reference model on random input | Met (Measured) | `ModelTests` (fixed seed) and the coverage guided fuzz target `Fuzz/Fuzz.swift` (section "Fuzzing") |
-| 3 | No memory errors or leaks in library code | Met for the paths that are exercised (Measured) | the whole test suite under AddressSanitizer (`scripts/asan-linux.sh`) and the fuzz target, which now drives offsets, raw spans and typed spans. Misuse of unsafe mode (an offset after `reset`, an offset outside the block) is the caller's error and is not tested |
+| 3 | No memory errors or leaks in library code | Met for the paths that are exercised (Measured) | the whole test suite under AddressSanitizer (`scripts/asan-linux.sh`) and the fuzz target, which now drives offsets, byte spans and typed spans. Misuse of unsafe mode (an offset after `reset`, an offset outside the block) is the caller's error and is not tested |
 | 4 | No reference counting or allocation in the hot path | Met for the harness loop (Measured) | [RESULTS.md](RESULTS.md); `scripts/check-zero-arc.sh` fails if the counts differ between 1 and 100000 iterations |
 | 5 | Builds and passes on the supported toolchains | Partly met | the minimum is Swift 6.2 (lifetime dependencies). Linux: Swift 6.2 and 6.4.3 (CI x86_64, aarch64 locally). macOS: Swift 6.2 only. Swift 6.0 and 6.1 are not supported |
 | 6 | The open points in the SPEC are decided | Met | points A1 to A8 of the Swift port notes were decided on 2026-12-11 and applied as SPEC.md revision 1 (revision history at the end of SPEC.md); the 17 proposed vectors are merged |
@@ -32,6 +32,7 @@ Criteria 7 to 10 and 12 cannot be met by more testing. They need decisions or ti
   listed in RESULTS.md. It says nothing about other code that calls the library, and a build in which the hot methods
   are not inlined into the caller was measured at about 9 times slower (RESULTS.md, builds A and B).
 - There is no locking. `Arena` and `Pool` are not `Sendable`, and the compile checks show that using one again after moving it into a task is rejected. No test runs two threads on one instance, and no sanitizer for data races (ThreadSanitizer) was run. Sharing an instance by some route the compiler does not see (for example through an unsafe pointer the caller made) is not protected.
+- Swift 6.2.4 on Linux crashed on one span pattern (reading a `MutableRawSpan` that came from a borrowed noncopyable value). The API avoids that type now (RESULTS.md, section 8), but other span patterns that nobody has tried could hit similar compiler bugs. The span features are experimental in the compiler, and criterion 12 tracks that.
 - Safe mode costs about 2 % over unsafe mode in one loop, and the in-block cursor made unsafe mode about 15 % slower than before (RESULTS.md, section 8). The "no overhead" wording applies to allocation, reference counting and locking, not to the index checks.
 - The fuzz target compiles the library sources and the fuzz file together in one module, so it does not exercise the
   code across a module boundary. The package tests do.

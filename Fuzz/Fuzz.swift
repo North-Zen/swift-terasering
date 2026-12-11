@@ -38,7 +38,7 @@ private func fuzzArena(_ r: inout Reader) {
         case 1: size = [0, -3, Int.max, Int.max - 7, Int.min][r.byte() % 5]
         default: break
         }
-        // Three ways in: offsets (unsafe mode), raw spans and typed spans (safe mode). Same model for all.
+        // Three ways in: offsets (unsafe mode), byte spans and typed spans (safe mode). Same model for all.
         let path = r.byte() % 3
         var typedStride = 1
         if path == 2 {
@@ -76,9 +76,9 @@ private func fuzzArena(_ r: inout Reader) {
         case 1:
             do {
                 var span = try arena.allocateBytes(size: size, align: align)
-                if span.byteCount != size { mismatch("raw span byteCount \(span.byteCount) expected \(size)") }
-                span.storeBytes(of: 0xAB, toByteOffset: 0, as: UInt8.self)
-                span.storeBytes(of: 0xCD, toByteOffset: size - 1, as: UInt8.self)
+                if span.count != size { mismatch("byte span count \(span.count) expected \(size)") }
+                span[0] = 0xAB
+                span[size - 1] = 0xCD
             } catch { got = error }
         default:
             // The span is written at both ends so that the sanitizer sees any access outside the block.

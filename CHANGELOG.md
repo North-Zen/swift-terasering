@@ -8,8 +8,8 @@ release is tagged. Before 1.0.0 the public API may change in any minor version.
 Breaking changes are allowed before 1.0.0. This version changes the API of `Arena` and the minimum toolchain.
 
 ### Added
-- Safe mode for `Arena`: `allocate(_:count:)` and `allocateBytes(size:align:)` return `MutableSpan` and
-  `MutableRawSpan` values that borrow the arena. The compiler rejects `reset()` while one is alive, and client code cannot
+- Safe mode for `Arena`: `allocate(_:count:)` and `allocateBytes(size:align:)` return `MutableSpan<T>` and
+  `MutableSpan<UInt8>` values that borrow the arena. The compiler rejects `reset()` while one is alive, and client code cannot
   return a span from a function. Checked by `scripts/check-safety-compile.sh`.
 - `Pool.unsafeGet(index:)` and `Pool.unsafeSet(index:_:)` (unchecked access).
 - Coverage guided fuzz target (`Fuzz/Fuzz.swift`, `scripts/fuzz-linux.sh`), run in CI for 60 seconds on every push,

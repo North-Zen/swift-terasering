@@ -204,9 +204,18 @@ how the script was shown to discriminate.
 **Tests and fuzzing:** 58 tests pass on macOS (Swift 6.2.3), on Linux Swift 6.2.4 and 6.4.3 in debug, and under
 AddressSanitizer (leak detection off, as in section 6). The fuzz target now also drives the raw and typed span paths: 20
 second runs gave 600076 executions (6.2.4) and 586294 (6.4.3) with no crash and no model mismatch. Mutation check
-(30 second runs on scratch copies): a raw span one byte too long, and a typed span one element too long, were both caught
+(30 second runs on scratch copies): a byte span one element too long, and a typed span one element too long, were both caught
 (exit status 1). A bug in my first version of the fuzz target (an integer conversion that trapped) was found by the
 fuzzer itself and fixed.
+
+**A compiler crash that shaped the API (Measured, Swift 6.2.4 on Linux aarch64 and x86_64).** The first version of
+`allocateBytes` returned a `MutableRawSpan`. Reading from it (`byteCount`, `unsafeLoad`) in an optimized build crashed the
+compiler (`Found ownership error?!`, pass `CopyPropagation`), in client code and in tests built with `-c release
+-Xswiftc -enable-testing`. It did not crash on macOS (Swift 6.2.3) or on Swift 6.4.3. A `MutableRawSpan` over a plain
+buffer without Terasering did not crash, and making `allocateBytes` non-inlinable did not help. Typed `MutableSpan<T>`
+reads did not crash in any test. `allocateBytes` now returns `MutableSpan<UInt8>`, and `scripts/check-safety-compile.sh`
+builds every snippet in release mode, with one that reads a byte span. This was found by CI, not by my local runs, which
+had not included that build mode.
 
 **The experimental feature (Measured):** without `-enable-experimental-feature Lifetimes` a method that returns a span
 does not compile (`a method cannot return a ~Escapable result`) on Swift 6.2.4 and on 6.4.3. Consumers do not need the

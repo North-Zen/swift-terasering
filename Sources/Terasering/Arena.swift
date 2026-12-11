@@ -6,7 +6,7 @@
 ///
 /// There are two ways to use it.
 ///
-/// **Safe mode.** `allocate(_:count:)` and `allocateBytes(size:align:)` return a span that borrows the arena.
+/// **Safe mode.** `allocate(_:count:)` and `allocateBytes(size:align:)` return a span (`MutableSpan`) that borrows the arena.
 /// The compiler rejects `reset()` while such a span is alive (it needs exclusive access to the arena), so a span
 /// cannot be used after `reset` and cannot outlive the arena. Spans check their indices. Several spans can be
 /// alive at the same time. The arena is not `Sendable`: the compiler rejects sharing it between concurrent
@@ -82,13 +82,17 @@ public struct Arena: ~Copyable {
         return _overrideLifetime(MutableSpan(_unsafeStart: pointer, count: count), borrowing: self)
     }
 
-    /// Reserves `size` bytes at a multiple of `align` and returns a span over them. The memory is not initialized.
-    /// The span borrows the arena, as for `allocate(_:count:)`.
+    /// Reserves `size` bytes at a multiple of `align` and returns a span of bytes over them. The memory is not
+    /// initialized. The span borrows the arena, as for `allocate(_:count:)`.
+    ///
+    /// The result is a `MutableSpan<UInt8>` and not a `MutableRawSpan` on purpose: reading from a `MutableRawSpan`
+    /// that came from a borrowed noncopyable value made the Swift 6.2.4 optimizer crash on Linux (see docs/STABILITY.md).
     /// - Throws: as `alloc(size:align:)`.
     @_lifetime(borrow self)
-    @inlinable public func allocateBytes(size: Int, align: Int) throws(ArenaError) -> MutableRawSpan {
+    @inlinable public func allocateBytes(size: Int, align: Int) throws(ArenaError) -> MutableSpan<UInt8> {
         let start = try bump(size: size, align: align)
-        return _overrideLifetime(MutableRawSpan(_unsafeStart: data + start, byteCount: size), borrowing: self)
+        let pointer = (data + start).bindMemory(to: UInt8.self, capacity: size)
+        return _overrideLifetime(MutableSpan(_unsafeStart: pointer, count: size), borrowing: self)
     }
 
     // MARK: Unsafe mode
