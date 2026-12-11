@@ -3,7 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-11)
 
 Pre-1.0: the API may still change. This version is the result of an audit (docs/RESULTS.md, section 11) and makes the
 API changes that are cheap now and expensive after 1.0. The 0.2.0 names still compile with a deprecation warning,
