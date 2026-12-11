@@ -3,6 +3,12 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
+## Unreleased
+
+### Changed
+- The license is now Apache License 2.0. Version 0.1.0 was published under the MIT license and stays available
+  under those terms.
+
 ## 0.1.0 (2026-12-11)
 
 First release. Experimental. First implementation of SPEC.md v0.1 in Swift.

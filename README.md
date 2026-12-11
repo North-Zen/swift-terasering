@@ -50,4 +50,5 @@ changes are in [CHANGELOG.md](CHANGELOG.md), and contributions are described in 
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE). Version 0.1.0 was published under the MIT license; later versions are
+under Apache-2.0.
