@@ -28,6 +28,23 @@ try pool.free(h)
 // pool.get(h) now throws PoolError.stale
 ```
 
+## Element types in safe mode
+
+`allocate(_:count:)` takes types that conform to `AnyBitPattern`: integers and floating point numbers. The memory is not
+initialized and safe code can read it, so a `Bool`, an enum or a pointer (which could hold an invalid bit pattern) is
+rejected by the compiler. Your own struct of integers and floats can conform:
+
+```swift
+struct Point { var x: Float; var y: Float }
+extension Point: AnyBitPattern {}     // your promise that every bit pattern is a valid Point
+```
+
+The compiler cannot check that promise and does not ask you to mark it, so only conform types that keep it. For other
+types use `allocateBytes` and build the value yourself, or use unsafe mode.
+
+An arena stored in a class property or a global cannot hand out spans (the compiler reports that the span escapes its
+scope). Keep the arena in a local variable or pass it as a parameter. Unsafe mode works anywhere.
+
 ## Moving to another task
 
 An `Arena` or a `Pool` has one owner. You can move it to another task, and the compiler rejects any use that would

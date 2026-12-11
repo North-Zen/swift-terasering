@@ -6,6 +6,9 @@
 ///
 /// The closure is stored as a closure value, so creating a guard with a capturing closure may allocate.
 /// A guard is meant for setup and teardown code, not for the hot path.
+///
+/// Writing `_ = ScopeGuard { ... }` ends the guard's life at once, so the closure runs immediately. Bind the guard to
+/// a name (`let cleanup = ScopeGuard { ... }`) to keep it until the end of the scope.
 public struct ScopeGuard: ~Copyable {
     private let action: () -> Void
 

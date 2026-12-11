@@ -27,12 +27,13 @@ again and the optimizer cannot remove the allocation (see "How it compares" belo
 borrows the arena. Measured by `scripts/check-safety-compile.sh`, the compiler:
 - accepts several spans alive at the same time,
 - rejects `reset()` while a span is alive, so a span cannot be used after a reset,
-- rejects returning a span from a function in client code,
+- rejects returning a span from a function in client code, and rejects holding a span from an arena stored in a class property or a global (hold the arena in a local variable or pass it as a parameter),
+- rejects element types that have invalid bit patterns (`Bool`, enums, pointers), because the memory is not initialized and safe code can read it: typed allocation takes only `AnyBitPattern` types (integers and floating point numbers, and your own types that you conform to it, which is a promise the compiler cannot check),
 - rejects using an `Arena` or a `Pool` after it was moved into a concurrent task (so one cannot be shared), and accepts the move itself.
 
 Span indices are checked. Cost (Measured, [docs/RESULTS.md](docs/RESULTS.md) sections 8 and 9): no reference counting
-and no allocation in the loops, and more time than unsafe mode: about 2 % in a loop that also uses a pool, about 34 %
-(0.82 ns to 1.10 ns per iteration) in a loop that only uses the arena. It is not zero extra work: each access checks
+and no allocation in the loops, and more time than unsafe mode: within noise (the safe build was not slower) in a loop that also uses a pool, about 20 %
+(0.82 ns to 0.98 ns per iteration) in a loop that only uses the arena. It is not zero extra work: each access checks
 its index.
 
 The library compiles without warnings under the compiler's strict memory safety mode, and its unsafe functions are
@@ -54,22 +55,26 @@ to really allocate on every iteration (except where noted).
 | Work per iteration | Time per iteration |
 | :-- | --: |
 | two scratch buffers from an `Arena`, unsafe mode | 0.82 ns |
-| two scratch buffers from an `Arena`, safe mode | 1.10 ns |
-| two buffers from `UnsafeMutablePointer.allocate` and `deallocate` | 21.9 ns |
-| two small `Array` values | 71.2 ns |
-| two class instances that outlive the iteration | 133.6 ns |
-| two values in a `Pool`, with generation checks | 2.58 ns |
-| two values in a hand-written array with a free stack, unchecked | 3.11 ns |
-| two class instances that outlive the iteration (second loop) | 133.3 ns |
+| two scratch buffers from an `Arena`, safe mode | 0.98 ns |
+| two buffers from `UnsafeMutablePointer.allocate` and `deallocate` | 21.8 ns |
+| two small `Array` values | 71.0 ns |
+| two class instances that outlive the iteration | 127.6 ns |
+| two values in a `Pool`, with generation checks | 2.48 ns |
+| two values in a hand-written array with a free stack, unchecked | 3.00 ns |
+| two class instances that outlive the iteration (second loop) | 127.6 ns |
 
 Class instances that do not leave the loop were removed completely by the optimizer (0.02 ns, no allocation at all). If
 your allocations can be optimized away like that, you do not need this library. These numbers come from small
-synthetic loops on one virtual machine, on battery power; they are not a general speed claim.
+synthetic loops on one virtual machine, on AC power with Low Power Mode off; they are not a general speed claim.
 
-Other packages exist. A web search on 2026-12-11 found, among others, `core-swift` (a bump arena and a pool allocator)
-and `swift-memory-allocation` (an arena and a fixed size pool), and the Swift syntax library has its own internal bump
-allocator. They were not compared and their source was not read. The same search found no arena or pool in the
-standard library or in `swift-collections`, which is not proof that there is none.
+Other packages exist. The closest one I found is `core-swift`, a larger library that includes a bump `Arena` and a
+`GenerationalPool`. [docs/COMPARISON.md](docs/COMPARISON.md) compares the two (Measured on two loops, same session,
+Swift 6.4.3): Terasering was 6.5 times faster in safe mode (7.4 times in unsafe mode) for the scratch loop and 2.2 times
+faster for the pool loop (an earlier session gave 4.7, 6.2 and 2.2; the core-swift scratch times varied from run to run). core-swift offers many more features, and it is under a source-available license that does
+not allow publishing modified versions or building a competing library, while Terasering is Apache-2.0. A web search
+on 2026-12-11 also found the Swift syntax library's internal bump allocator and a registry listing for another
+package that I could not verify. The same search found no arena or pool in the standard library or in
+`swift-collections`, which is not proof that there is none.
 
 ## What it does not provide
 

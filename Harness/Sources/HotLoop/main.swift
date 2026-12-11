@@ -38,10 +38,10 @@ func hotSafe(iterations: Int, arena: inout Arena, pool: inout Pool<Int>) -> UInt
             arena.reset()
             do {
                 var a = try arena.allocate(UInt64.self, count: 1)
-                var b = try arena.allocate(SIMD2<UInt64>.self, count: 1)   // 16 bytes, 16 aligned
+                var b = try arena.allocate(UInt64.self, count: 2)   // 16 bytes
                 a[0] = UInt64(truncatingIfNeeded: i)
-                b[0] = SIMD2(UInt64(truncatingIfNeeded: i &* 3), 0)
-                sum &+= a[0] &+ b[0][0]
+                b[0] = UInt64(truncatingIfNeeded: i &* 3)
+                sum &+= a[0] &+ b[0]
             }
 
             let h1 = try pool.allocate(i)

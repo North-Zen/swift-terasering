@@ -178,7 +178,7 @@ allocObject 100001 vs 2 between 100000 and 1 iterations, and the hot function ca
 Ratios: unsafe mode is about 15 % slower than before the change (1.741 vs 1.515); safe mode is about 2 % slower than
 unsafe mode (1.778 vs 1.741). Power state: on battery at 100 %, Low Power Mode on (`pmset -g`: `lowpowermode 1`). The
 absolute times must not be compared with section 3 (AC power, Low Power off). The three builds ran in the same session,
-so the ratios are comparable with each other. Not re-measured on AC power.
+so the ratios are comparable with each other. Re-measured on AC power in section 10.
 
 Reading (Assessment, not verified by disassembly): the 15 % comes from keeping the cursor in memory, because the
 compiler cannot keep it in a register while the loop stores into arena memory. The 2 % is the cost of the index checks
@@ -282,9 +282,39 @@ Reading (Assessment):
 - Platforms examined: aarch64 Linux, x86_64 Linux and arm64 macOS. Not examined: Windows (unsupported), Android and WASI (the platform import exists, but nothing was built or run there), 32-bit targets. Swift 6.4.3 was tested for tests, call counts and disassembly, not for timing or perf. Timing and perf were measured on aarch64 only.
 - The counting shim does not run on macOS, so the dynamic counts exist for Linux only.
 - Debug builds were not examined for call counts. Only `-c release`.
-- Safe mode timing was measured on aarch64 Linux only, on battery with Low Power Mode on, not on AC power, and not on x86_64 or macOS. Its x86_64 counts are only in the CI log.
+- Safe mode timing was measured on aarch64 Linux only (battery with Low Power Mode on in section 8, AC power in section 10), not on x86_64 or macOS. Its x86_64 counts are only in the CI log.
 - Strict memory safety: the library target is built with `.strictMemorySafety()` and has no warnings. The 49 expressions that the compiler flagged were marked `unsafe` mechanically, from the compiler's positions, and `Arena` and `Pool` are marked `@safe`. Those markers are statements by the author. Nobody else has reviewed them.
-- The benchmark in section 9 ran once, on aarch64 Linux, on battery power, with 3 runs per variant. It was not run on x86_64, on macOS or on AC power. The class and `Array` variants measure what one plausible way of writing the loop costs, not the best possible hand-optimized version.
+- The benchmark in section 9 ran on aarch64 Linux, on battery power and again on AC power (section 10), with 3 runs per variant. It was not run on x86_64 or on macOS. The class and `Array` variants measure what one plausible way of writing the loop costs, not the best possible hand-optimized version.
 - `@inlinable` makes the bodies of the hot methods part of the module interface for clients (a source-compatibility
   commitment). That is a design cost of build B. The library has no stable binary interface requirement yet (Assessment).
 - Non-hot paths (`init`, `ScopeGuard`) do allocate or reference count, by design.
+
+## 10. Re-measurement on AC power (current tree)
+
+Mac on AC power, Low Power Mode off (`pmset -g batt`: charging at 100 %, `lowpowermode 0`, before and after). Linux
+aarch64 in the Podman VM, release builds, `swift:6.2` (6.2.4) for the first two parts and `swift:6.4.3` for the third.
+This tree includes `AnyBitPattern`, so it is also a check that the type restriction did not change the generated loops.
+
+**Old build against new (the section 8 loop, 5 runs interleaved, mean).** Build `4f11fc9` (before safe mode) 0.9429 s;
+new, unsafe mode 1.0855 s (15 % more); new, safe mode 1.0651 s (13 % more). In this mixed loop the safe build was not
+slower than the unsafe build (the difference of 2 % is within the run-to-run spread). The cost against the old build
+comes from keeping the cursor in memory (Measured; the cause is an Assessment).
+
+**Baseline benchmark (100M iterations, 3 runs, mean; `BENCH VALID`, malloc counts as in section 9).**
+
+| Variant | Per iteration |
+| :-- | --: |
+| `scratch-terasering-unsafe` | 0.82 ns |
+| `scratch-terasering-safe` | 0.98 ns |
+| `scratch-malloc` | 21.80 ns |
+| `scratch-array` | 70.98 ns |
+| `scratch-class-escaping` | 127.58 ns |
+| `handles-terasering-pool` | 2.48 ns |
+| `handles-hand-written-array` | 3.00 ns |
+| `handles-class-escaping` | 127.62 ns |
+| class variants that do not escape | 0.02 ns (optimized away) |
+
+Safe mode cost about 20 % more than unsafe mode in the arena-only loop (0.98 ns against 0.82 ns), less than the 34 %
+of section 9, which was measured on battery.
+
+**Comparison with core-swift:** see `docs/COMPARISON.md` (second session).

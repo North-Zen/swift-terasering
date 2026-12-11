@@ -29,10 +29,10 @@ func scratchTerasering(_ n: Int) -> UInt64 {
         arena.reset()
         do {
             var a = try arena.allocate(UInt64.self, count: 1)
-            var b = try arena.allocate(SIMD2<UInt64>.self, count: 1)
+            var b = try arena.allocate(UInt64.self, count: 2)
             a[0] = UInt64(truncatingIfNeeded: i)
-            b[0] = SIMD2(UInt64(truncatingIfNeeded: i &* 3), 0)
-            sum &+= keep(a[0]) &+ keep(b[0][0])
+            b[0] = UInt64(truncatingIfNeeded: i &* 3)
+            sum &+= keep(a[0]) &+ keep(b[0])
         } catch { sum &+= 1_000_000_007 }
     }
     return sum

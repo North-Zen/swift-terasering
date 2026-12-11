@@ -82,8 +82,8 @@ private func fuzzArena(_ r: inout Reader) {
             } catch { got = error }
         default:
             // The span is written at both ends so that the sanitizer sees any access outside the block.
-            func typed<T: BitwiseCopyable>(_ type: T.Type, _ fill: T) {
-                do {
+            func typed<T: AnyBitPattern>(_ type: T.Type, _ fill: T) {
+                do throws(ArenaError) {
                     var span = try arena.allocate(type, count: size)
                     if span.count != size { mismatch("typed span count \(span.count) expected \(size)") }
                     span[0] = fill
@@ -95,7 +95,7 @@ private func fuzzArena(_ r: inout Reader) {
             case 2: typed(UInt16.self, 1)
             case 4: typed(UInt32.self, 1)
             case 8: typed(UInt64.self, 1)
-            default: typed(SIMD2<UInt64>.self, SIMD2(1, 2))
+            default: typed(UInt128.self, 1)
             }
         }
         if got != expected { mismatch("arena result path \(path) size \(size) align \(align) expected \(String(describing: expected)) got \(String(describing: got))") }

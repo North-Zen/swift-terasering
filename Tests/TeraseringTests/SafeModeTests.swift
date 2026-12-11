@@ -4,6 +4,8 @@ import Terasering
 // Safe mode of Arena (spans that borrow the arena) and unsafe mode of Pool. What the compiler refuses is checked by
 // scripts/check-safety-compile.sh, because a test cannot contain code that does not compile.
 
+extension SIMD8: AnyBitPattern where Scalar == Double {}   // a user conformance, used to test alignment above 16
+
 private func arenaError(_ body: () throws(ArenaError) -> Void) -> ArenaError? {
     do { try body(); return nil } catch { return error }
 }
@@ -64,9 +66,9 @@ private func sumInOtherTask(_ arena: consuming sending Arena) async -> Int {
 
     @Test func alignmentAboveSixteenIsRejected() throws {
         let a = try Arena(capacity: 256)
-        // SIMD64<UInt8> is 64 bytes; its alignment depends on the platform, so only assert when it is above 16.
-        if MemoryLayout<SIMD64<UInt8>>.alignment > 16 {
-            #expect(arenaError { () throws(ArenaError) in _ = try a.allocate(SIMD64<UInt8>.self, count: 1) } == .invalidArgument)
+        // SIMD8<Double> is 64 bytes; its alignment depends on the platform, so only assert when it is above 16.
+        if MemoryLayout<SIMD8<Double>>.alignment > 16 {
+            #expect(arenaError { () throws(ArenaError) in _ = try a.allocate(SIMD8<Double>.self, count: 1) } == .invalidArgument)
             #expect(a.used == 0)
         }
     }

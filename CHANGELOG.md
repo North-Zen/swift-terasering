@@ -18,11 +18,13 @@ Breaking changes are allowed before 1.0.0. This version changes the API of `Aren
 - SPEC.md revision 1 and 17 more conformance vectors (33 cases in total). Decisions only; no operation changed behavior.
 - The zero reference counting check and the timing script now cover both modes.
 - Baseline benchmark against `UnsafeMutablePointer`, `Array`, class instances and a hand-written free list (`Bench/`, `scripts/bench-linux.sh`, `tools/malloc-count/`), with a validity check that every baseline really allocates.
-- Strict memory safety: the library target is built with `.strictMemorySafety()` and has no warnings; `Arena` and `Pool` are `@safe`, and `unsafePointer(at:)`, `Pool.unsafeGet` and `Pool.unsafeSet` are `@unsafe`. Three more compile checks cover this.
+- Strict memory safety: the library target is built with `.strictMemorySafety()` and has no warnings; `Arena` and `Pool` are `@safe`, and `unsafePointer(at:)`, `Pool.unsafeGet` and `Pool.unsafeSet` are `@unsafe`. Three more compile checks cover this. Further compile checks cover `AnyBitPattern` (a `Bool` and an enum are rejected, a user type can conform) and an arena held in a class property.
 
 ### Changed
+- **Breaking:** `Arena.allocate(_:count:)` now takes `T: AnyBitPattern` instead of `T: BitwiseCopyable`. An independent read-through of the code found that safe code could read uninitialized memory as a `Bool`, an enum or a pointer, which have invalid bit patterns. The new `AnyBitPattern` protocol is adopted by the integer and floating point types (and `Int128`, `UInt128`); `Bool`, enums and pointers are rejected at compile time. SIMD vector types are not conformed by default.
 - **Minimum toolchain is Swift 6.2** (`swift-tools-version: 6.2`), because spans that borrow the arena need lifetime
   dependencies. Support for Swift 6.0 and 6.1, added earlier in this unreleased series, is dropped again.
+- `ScopeGuard` documentation says that `_ = ScopeGuard { ... }` runs the closure at once.
 - `Arena.pointer(at:)` is renamed `Arena.unsafePointer(at:)`.
 - The arena cursor now lives in the block (16 bytes of header), so that allocation can go through a shared borrow.
   Measured: the unsafe `alloc` loop in the harness is about 15 % slower than before (docs/RESULTS.md, section 8).

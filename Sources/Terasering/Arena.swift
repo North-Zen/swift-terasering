@@ -16,6 +16,12 @@
 /// specification uses) and `unsafePointer(at:)` turns an offset into an address. Nothing checks them. An offset
 /// used after `reset`, or outside the block, is the caller's error.
 ///
+/// "Block" here is the allocation: 16 bytes of header (the cursor) and then `capacity` bytes of data. The
+/// specification's block is the data part, and offsets are counted from its start.
+///
+/// `Arena` must not be made `Sendable`: `allocate` writes the cursor through a shared borrow, which is only safe
+/// because no two tasks can hold the same arena. `scripts/compile-checks` has checks that fail if that changes.
+///
 /// Both modes use the same cursor, so they can be mixed. Memory is not zeroed and not initialized, and elements
 /// are not destroyed: only trivial values belong in an arena.
 @safe public struct Arena: ~Copyable {
@@ -69,11 +75,13 @@
 
     // MARK: Safe mode
 
-    /// Reserves room for `count` values of `type` and returns a span over it. The memory is not initialized.
+    /// Reserves room for `count` values of `type` and returns a span over it. The memory is not initialized: each
+    /// value is whatever bytes the block held, which is why `T` must be an `AnyBitPattern` type (no `Bool`, enum or
+    /// pointer, whose bytes could be invalid).
     /// The span borrows the arena: `reset()` and the end of the arena's life cannot happen while it is alive.
     /// - Throws: `invalidArgument` if `count` is not greater than 0 or the alignment of `T` is above 16; `full` if the request does not fit or its size overflows. A failed call leaves `used` unchanged.
     @_lifetime(borrow self)
-    @inlinable public func allocate<T: BitwiseCopyable>(_ type: T.Type, count: Int) throws(ArenaError) -> MutableSpan<T> {
+    @inlinable public func allocate<T: AnyBitPattern>(_ type: T.Type, count: Int) throws(ArenaError) -> MutableSpan<T> {
         guard count > 0 else { throw .invalidArgument }
         let (size, overflow) = MemoryLayout<T>.stride.multipliedReportingOverflow(by: count)
         guard !overflow else { throw .full }
