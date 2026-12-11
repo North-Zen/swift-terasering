@@ -357,7 +357,7 @@ wrong and are corrected: an arena in a global (static) variable does hand out sp
 still refused; and the unavailable `Sendable` conformance added in 0.3.0 can be overridden by a client with
 `@unchecked @retroactive Sendable`, which the compiler only warns about (Measured, Swift 6.2.3).
 
-**Public API comparison (Measured).** `swift package diagnose-api-breaking-changes 0.1.1` on the 0.2.0 tree reported one
+**Public API comparison (Measured).** `swift package diagnose-api-breaking-changes 0.1.1` (a tag removed later) on the 0.2.0 tree reported one
 breaking change: `Arena.pointer(at:)` renamed to `unsafePointer(at:)`. CI now runs the same comparison against the last
 tag and reports it (it does not fail the build before 1.0.0).
 

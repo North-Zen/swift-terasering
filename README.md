@@ -119,5 +119,5 @@ changes are in [CHANGELOG.md](CHANGELOG.md), and contributions are described in 
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE). Version 0.1.0 was published under the MIT license; later versions are
-under Apache-2.0.
+Apache License 2.0. See [LICENSE](LICENSE). Version 0.1.0 (commit `41eed5b`; its tag was removed) was published
+under the MIT license; later versions are under Apache-2.0.

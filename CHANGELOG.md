@@ -85,11 +85,14 @@ Breaking changes are allowed before 1.0.0. This version changes the API of `Aren
 
 ## 0.1.1 (2026-12-11)
 
+The tags and release pages of 0.1.0 and 0.1.1 were removed on 2026-12-11 (the owner knows of no users). The
+commits stay in the history: 0.1.0 is `41eed5b`, 0.1.1 is `2ee2501`.
+
 No code changes. License change only.
 
 ### Changed
-- The license is now Apache License 2.0. Version 0.1.0 was published under the MIT license and stays available
-  under those terms.
+- The license is now Apache License 2.0. Version 0.1.0 was published under the MIT license, and the code of that
+  version stays available under those terms.
 
 ## 0.1.0 (2026-12-11)
 
