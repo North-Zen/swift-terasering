@@ -6,7 +6,7 @@
   </picture>
 </h1>
 
-Status: experimental.
+Status: experimental (0.x). The API may still change in a minor version; see [docs/STABILITY.md](docs/STABILITY.md).
 
 Terasering is a small library for hot paths that need allocation without reference counting, with typed errors and
 release at a known point, and with evidence you can re-run. It has two allocators: a bump arena and a typed pool with
@@ -16,8 +16,8 @@ specification is [SPEC.md](SPEC.md), and the conformance vectors are in [vectors
 It is not a replacement for `Array` or for classes. It is for loops where short-lived memory is requested again and
 again and the optimizer cannot remove the allocation (see "How it compares" below).
 
-- `Arena`: one block and a cursor. Safe mode hands out spans (`allocate(_:count:)`, `allocateBytes(size:align:)`); unsafe mode hands out offsets (`alloc(size:align:)`). `reset()` rewinds.
-- `Pool<Element>`: fixed capacity, handles of `(index, generation)`, LIFO free list, O(1) operations.
+- `Arena`: one block and a cursor. Safe mode hands out spans (`allocate(_:count:)`, `allocateBytes(byteCount:alignment:)`); unsafe mode hands out offsets (`allocateOffset(byteCount:alignment:)`). `reset()` rewinds.
+- `Pool<Element>`: fixed capacity, typed handles of `(index, generation)`, LIFO free list, O(1) operations.
 - Both are noncopyable values that own their block and release it exactly once when they end.
 - The library target has no dependencies and does not import Foundation.
 
@@ -27,11 +27,13 @@ again and the optimizer cannot remove the allocation (see "How it compares" belo
 borrows the arena. Measured by `scripts/check-safety-compile.sh`, the compiler:
 - accepts several spans alive at the same time,
 - rejects `reset()` while a span is alive, so a span cannot be used after a reset,
-- rejects returning a span from a function in client code, and rejects holding a span from an arena stored in a class property or a global (hold the arena in a local variable or pass it as a parameter),
-- rejects element types that have invalid bit patterns (`Bool`, enums, pointers), because the memory is not initialized and safe code can read it: typed allocation takes only `AnyBitPattern` types (integers and floating point numbers, and your own types that you conform to it, which is a promise the compiler cannot check),
-- rejects using an `Arena` or a `Pool` after it was moved into a concurrent task (so one cannot be shared), and accepts the move itself.
+- rejects returning a span from a function in client code,
+- refuses a span from an arena stored in a class property (keep the arena in a local, a parameter or a static; see [docs/USAGE.md](docs/USAGE.md)),
+- rejects element types that have invalid bit patterns (`Bool`, enums, pointers), because the memory is not initialized and safe code can read it: typed allocation takes only `FullyInhabited` types (integers and floating point numbers, and your own types that you conform to it, which is a promise the compiler cannot check),
+- rejects using an `Arena` or a `Pool` after it was moved into a concurrent task (so one cannot be shared), and accepts the move itself,
+- rejects giving a `Pool<Int>` handle to a `Pool<Float>`.
 
-Span indices are checked. Cost (Measured, [docs/RESULTS.md](docs/RESULTS.md) sections 8 and 9): no reference counting
+Span indices are checked. Cost (Measured, [docs/RESULTS.md](docs/RESULTS.md) section 10): no reference counting
 and no allocation in the loops, and more time than unsafe mode: within noise (the safe build was not slower) in a loop that also uses a pool, about 20 %
 (0.82 ns to 0.98 ns per iteration) in a loop that only uses the arena. It is not zero extra work: each access checks
 its index.
@@ -40,28 +42,35 @@ The library compiles without warnings under the compiler's strict memory safety 
 marked `@unsafe`. Measured by `scripts/check-safety-compile.sh`: code built with strict memory safety uses safe mode
 without any `unsafe` marker, and is refused when it calls an unsafe function without one.
 
-**Unsafe mode.** `alloc(size:align:)` returns an offset and `unsafePointer(at:)` turns it into an address. Nothing
-checks them. An offset used after `reset`, or outside the block, is the caller's error. `Pool.unsafeGet(index:)` and
-`unsafeSet(index:_:)` skip the occupancy and generation checks.
+**Unsafe mode.** `allocateOffset(byteCount:alignment:)` returns an offset and `unsafePointer(at:)` turns it into an
+address. The offset is checked only by a debug assertion. An offset used after `reset`, or outside the block, is the
+caller's error. `Pool.unsafeGet(at:)` and `unsafeSet(at:to:)` skip the occupancy and generation checks.
 
 `Pool` has one mode: its checked API returns values, never pointers, so a stale or invalid handle is an error, not a
 memory access.
 
 ## How it compares
 
-Measured on one machine ([docs/RESULTS.md](docs/RESULTS.md), section 9): the same loop done five ways, each checked
-to really allocate on every iteration (except where noted).
+Measured on one machine ([docs/RESULTS.md](docs/RESULTS.md), section 10): two loops, each written several ways, each
+way checked to really allocate on every iteration, or not to, as its row says.
 
-| Work per iteration | Time per iteration |
+Loop 1: two short-lived scratch buffers per iteration, written, read, then released.
+
+| Written with | Time per iteration |
 | :-- | --: |
-| two scratch buffers from an `Arena`, unsafe mode | 0.82 ns |
-| two scratch buffers from an `Arena`, safe mode | 0.98 ns |
-| two buffers from `UnsafeMutablePointer.allocate` and `deallocate` | 21.8 ns |
+| `Arena`, unsafe mode | 0.82 ns |
+| `Arena`, safe mode | 0.98 ns |
+| `UnsafeMutablePointer.allocate` and `deallocate` | 21.8 ns |
 | two small `Array` values | 71.0 ns |
 | two class instances that outlive the iteration | 127.6 ns |
-| two values in a `Pool`, with generation checks | 2.48 ns |
-| two values in a hand-written array with a free stack, unchecked | 3.00 ns |
-| two class instances that outlive the iteration (second loop) | 127.6 ns |
+
+Loop 2: two values stored, read and freed per iteration, addressed by handles.
+
+| Written with | Time per iteration |
+| :-- | --: |
+| `Pool`, with generation checks | 2.48 ns |
+| a hand-written array with a free stack, unchecked | 3.00 ns |
+| two class instances that outlive the iteration | 127.6 ns |
 
 Class instances that do not leave the loop were removed completely by the optimizer (0.02 ns, no allocation at all). If
 your allocations can be optimized away like that, you do not need this library. These numbers come from small
@@ -69,7 +78,7 @@ synthetic loops on one virtual machine, on AC power with Low Power Mode off; the
 
 Other packages exist. The closest one I found is `core-swift`, a larger library that includes a bump `Arena` and a
 `GenerationalPool`. [docs/COMPARISON.md](docs/COMPARISON.md) compares the two (Measured on two loops, same session,
-Swift 6.4.3): Terasering was 6.5 times faster in safe mode (7.4 times in unsafe mode) for the scratch loop and 2.2 times
+Swift 6.4.3; the comparison program is not in this repository, see that page): Terasering was 6.5 times faster in safe mode (7.4 times in unsafe mode) for the scratch loop and 2.2 times
 faster for the pool loop (an earlier session gave 4.7, 6.2 and 2.2; the core-swift scratch times varied from run to run). core-swift offers many more features, and it is under a source-available license that does
 not allow publishing modified versions or building a competing library, while Terasering is Apache-2.0. A web search
 on 2026-12-11 also found the Swift syntax library's internal bump allocator and a registry listing for another
@@ -88,21 +97,22 @@ package that I could not verify. The same search found no arena or pool in the s
 
 ## Evidence
 
-Measured results with toolchain versions and commands are in [docs/RESULTS.md](docs/RESULTS.md). Observed
-`deinit` timing of `ScopeGuard` is in [NOTES.md](NOTES.md). Nothing is claimed beyond what is recorded there.
+Measured results with toolchain versions and commands are in [docs/RESULTS.md](docs/RESULTS.md), including the audit
+of 2026-12-11 (mutation testing, a 15 minute fuzz run, an API comparison against the previous release). Nothing is
+claimed beyond what is recorded there.
 
 ## Tests
 
 `./scripts/test.sh` (adds the Testing framework path when only the Command Line Tools are installed).
 The conformance test runs every case in `vectors/`.
 
-Requires Swift 6.2 or newer. Safe mode needs the compiler's lifetime dependency feature, which is still experimental in Swift 6.2; the package enables it for its own target, and code that only calls the library does not need to enable anything (Measured: `scripts/check-safety-compile.sh` builds consumers without the flag). See [docs/STABILITY.md](docs/STABILITY.md). Measured: tests, the sanitizer run, the compile checks and the zero reference counting check pass on Linux with Swift 6.2 and 6.4.3 (aarch64 locally, x86_64 in CI), and tests pass on macOS with Swift 6.2. Usage is in [docs/USAGE.md](docs/USAGE.md),
+Requires Swift 6.2 or newer. Platforms: macOS 15 or newer and Linux are tested (Linux x86_64 and aarch64, macOS arm64); iOS, tvOS, watchOS, visionOS, Android, WASI and 32-bit targets are not built or tested; Windows is not supported (no aligned allocation function is wired up). Safe mode needs the compiler's lifetime dependency feature, which is still experimental in Swift 6.2; the package enables it for its own target, and code that only calls the library does not need to enable anything (Measured: `scripts/check-safety-compile.sh` builds consumers without the flag). See [docs/STABILITY.md](docs/STABILITY.md). Measured: tests, the sanitizer run, the compile checks and the zero reference counting check pass on Linux with Swift 6.2 and 6.4.3 (aarch64 locally, x86_64 in CI), and tests pass on macOS with Swift 6.2. Usage is in [docs/USAGE.md](docs/USAGE.md),
 changes are in [CHANGELOG.md](CHANGELOG.md), and contributions are described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Installation
 
 ```swift
-.package(url: "https://github.com/North-Zen/swift-terasering.git", from: "0.1.1"),
+.package(url: "https://github.com/North-Zen/swift-terasering.git", from: "0.3.0"),
 // then, in a target:
 .product(name: "Terasering", package: "swift-terasering"),
 ```

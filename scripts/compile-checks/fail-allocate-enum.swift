@@ -1,4 +1,4 @@
-// expect-error: conform to 'AnyBitPattern'
+// expect-error: conform to 'FullyInhabited'
 import Terasering
 
 enum Color: UInt8 { case red, green, blue }

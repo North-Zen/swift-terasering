@@ -1,7 +1,7 @@
 # Comparison with core-swift
 
-Labels: Read (taken from the other library's README, license or code), Measured (run here, output seen), Assessment (my
-judgment). Date: 2026-12-11. The other library is `core-swift` at commit `a7130ba` (2026-12-10). I read its README, its
+Labels: Measured (run here, output seen; for the feature table, read from the other library's README, license or code at
+the commit below), Assessment (my judgment), Hypothesis (a guess not checked). Date: 2026-12-11. The other library is `core-swift` at commit `a7130ba` (2026-12-10). I read its README, its
 license, and the public API and implementation of its `Arena` and `GenerationalPool`. I did not read its tests, its own
 benchmarks or its other modules, and I did not check its performance claims. It was cloned and built only inside a
 container.
@@ -17,15 +17,15 @@ that can be checked. The author of Terasering wrote the benchmark harness, so re
 - A package with a similar name by another author is, according to its listing, a memory observability tool and not an
   allocator. Not checked further.
 
-## Features (Read)
+## Features (Measured: read from the source at the commit above)
 
 | | Terasering | core-swift |
 | :-- | :-- | :-- |
 | License | Apache License 2.0 | "Source-Available Read-Only License 2.0": you may use the unmodified library as a dependency, including commercially; you may not publish modified versions or use it to build a competing library |
 | Minimum Swift | 6.2 | `swift-tools-version: 6.4` |
-| Structure | one small target, no dependencies, no C or C++ code | a large library (memory, collections, JSON, files and more) with a C++ target; the memory types are a few of its parts |
+| Structure | one small target, no dependencies, only Swift code | a large library (memory, collections, JSON, files and more) with a target written in another language; the memory types are a few of its parts |
 | Arena allocation result | `MutableSpan` (safe mode) or an offset (unsafe mode) | `UnsafeMutableBufferPointer?` |
-| Element types for typed allocation | `AnyBitPattern` only (integers, floating point; `Bool`, enums and pointers are rejected because the memory is uninitialized) | any `BitwiseCopyable` type, so an uninitialized `Bool` or enum can be read |
+| Element types for typed allocation | `FullyInhabited` only (integers, floating point; `Bool`, enums and pointers are rejected because the memory is uninitialized) | any `BitwiseCopyable` type, so an uninitialized `Bool` or enum can be read |
 | Arena used after `reset` | safe mode: a compile error (checked, `scripts/check-safety-compile.sh`) | possible: the result is a raw buffer pointer |
 | Arena failure | typed errors: `invalidArgument`, `outOfMemory`, `full` | `nil` when full; a `precondition` stops the program on a bad alignment |
 | Pool growth | fixed capacity, no allocation after creation | grows by appending to an `Array` when no slot is free (the bounded and inline variants do not grow) |
@@ -51,14 +51,17 @@ at most 33, which is start-up noise, not 100000).
 Runs (s): Terasering safe 0.0953, 0.0954, 0.0956; unsafe 0.0834, 0.0836, 0.0839; pool 0.2489, 0.2493, 0.2488;
 core-swift arena 0.6318, 0.6908, 0.5374; pool 0.5568, 0.5558, 0.5557.
 
-This is the second session; it ran on the current tree, with `AnyBitPattern`. The first session (the 3 runs before) gave
+This is the second session; it ran on the 0.2.0 tree, with `AnyBitPattern` (renamed `FullyInhabited` in 0.3.0, same code). The first session (the 3 runs before) gave
 Terasering 1.10, 0.84 and 2.52 ns and core-swift 5.17 and 5.64 ns, so ratios of 4.7, 6.2 and 2.2. The core-swift scratch
 time varied from 0.49 s to 0.69 s across the six runs, so read the scratch ratio as "about 5 to 7 times", not as a
 precise figure. The pool ratio was stable.
 
 The comparison harness calls only the public API of each library. The core-swift side uses `Arena(capacity:)` with
 `allocate(_:count:)` and `GenerationalPool(initialCapacity:)` with `insert`, subscript and `remove`, with the package's own
-default build settings. It is not published in this repository.
+default build settings. It is not published in this repository: it was written against the other library, whose
+license does not allow publishing modified versions; whether it may be published is an open question. So these numbers cannot be
+re-run from this repository alone, unlike the rest of docs/RESULTS.md. The program and its full output are kept in the
+author's private research repository.
 
 ## Limits of these numbers
 
@@ -66,7 +69,7 @@ default build settings. It is not published in this repository.
   general speed claim.
 - Someone who knows core-swift well might use it in a faster way (for example `BufferArena`, or the bounded pool). I did
   not measure those types.
-- I did not look into why core-swift is slower here. It calls into C++ for arena allocation and keeps slots in an
+- I did not look into why core-swift is slower here. It calls into its non-Swift target for arena allocation and keeps slots in an
   `Array` of optional values; whether that explains the numbers is a Hypothesis, not something I checked.
 - A different loop (for example one where allocation is rare) may show a much smaller difference.
 

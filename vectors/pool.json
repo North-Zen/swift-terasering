@@ -89,7 +89,7 @@
     },
     {
       "name": "negative capacity is rejected at creation",
-      "note": "Skip this case if the port's argument type cannot hold a negative number, and say so in the report (SPEC-NOTES A1).",
+      "note": "Skip this case if the port's argument type cannot hold a negative number, and say so in the report (SPEC section 7.1).",
       "capacity": -1,
       "create_error": "InvalidArgument"
     },

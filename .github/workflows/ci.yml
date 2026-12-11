@@ -10,13 +10,19 @@ permissions:
 
 jobs:
   linux:
-    name: Linux, Swift ${{ matrix.swift }}
-    runs-on: ubuntu-latest
+    name: Linux ${{ matrix.arch }}, Swift ${{ matrix.swift }}
+    runs-on: ${{ matrix.runner }}
     container: swift:${{ matrix.swift }}
     strategy:
       fail-fast: false
       matrix:
         swift: ["6.2", "6.4.3"]
+        arch: [x86_64, aarch64]
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain and machine
@@ -57,3 +63,21 @@ jobs:
         run: swift test -c release -Xswiftc -enable-testing
       - name: Compile checks (what the compiler must accept and refuse)
         run: sh scripts/check-safety-compile.sh
+
+  api:
+    name: Public API changes since the last tag (report only before 1.0.0)
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compare with the last tag
+        # Before 1.0.0 a breaking change is allowed in a minor version, so this step reports and does not fail.
+        # From 1.0.0 on it becomes a gate (docs/STABILITY.md, compatibility policy).
+        continue-on-error: true
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          TAG=$(git describe --tags --abbrev=0)
+          echo "comparing with $TAG"
+          swift package diagnose-api-breaking-changes "$TAG"

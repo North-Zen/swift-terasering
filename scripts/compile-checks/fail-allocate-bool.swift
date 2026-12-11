@@ -1,4 +1,4 @@
-// expect-error: conform to 'AnyBitPattern'
+// expect-error: conform to 'FullyInhabited'
 import Terasering
 
 func run() throws {

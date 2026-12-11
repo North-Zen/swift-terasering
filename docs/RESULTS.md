@@ -185,7 +185,7 @@ compiler cannot keep it in a register while the loop stores into arena memory. T
 and the span bookkeeping. This is one synthetic loop on one machine, not a general speed claim.
 
 **What the compiler accepts and refuses (`scripts/check-safety-compile.sh`, Swift 6.2.4 and 6.4.3 on Linux, Swift 6.2.3
-on macOS): 11 of 11 pass.** (The first seven are in the table. The last four are in the rows below it.) Each snippet is built as a separate consumer package without the experimental flag.
+on macOS): 11 of 11 pass at 0.2.0.** (The first seven are in the table. The last four are in the rows below it. Section 11 has the 22 checks of 0.3.0.) Each snippet is built as a separate consumer package without the experimental flag.
 
 | Snippet | Expected | Compiler message matched |
 | :-- | :-- | :-- |
@@ -277,19 +277,7 @@ Reading (Assessment):
 - When allocations do not escape the loop, the optimizer removed them completely (0.02 ns). In that case this library is
   not needed.
 
-## Not shown
-
-- Platforms examined: aarch64 Linux, x86_64 Linux and arm64 macOS. Not examined: Windows (unsupported), Android and WASI (the platform import exists, but nothing was built or run there), 32-bit targets. Swift 6.4.3 was tested for tests, call counts and disassembly, not for timing or perf. Timing and perf were measured on aarch64 only.
-- The counting shim does not run on macOS, so the dynamic counts exist for Linux only.
-- Debug builds were not examined for call counts. Only `-c release`.
-- Safe mode timing was measured on aarch64 Linux only (battery with Low Power Mode on in section 8, AC power in section 10), not on x86_64 or macOS. Its x86_64 counts are only in the CI log.
-- Strict memory safety: the library target is built with `.strictMemorySafety()` and has no warnings. The 49 expressions that the compiler flagged were marked `unsafe` mechanically, from the compiler's positions, and `Arena` and `Pool` are marked `@safe`. Those markers are statements by the author. Nobody else has reviewed them.
-- The benchmark in section 9 ran on aarch64 Linux, on battery power and again on AC power (section 10), with 3 runs per variant. It was not run on x86_64 or on macOS. The class and `Array` variants measure what one plausible way of writing the loop costs, not the best possible hand-optimized version.
-- `@inlinable` makes the bodies of the hot methods part of the module interface for clients (a source-compatibility
-  commitment). That is a design cost of build B. The library has no stable binary interface requirement yet (Assessment).
-- Non-hot paths (`init`, `ScopeGuard`) do allocate or reference count, by design.
-
-## 10. Re-measurement on AC power (current tree)
+## 10. Re-measurement on AC power (0.2.0 tree)
 
 Mac on AC power, Low Power Mode off (`pmset -g batt`: charging at 100 %, `lowpowermode 0`, before and after). Linux
 aarch64 in the Podman VM, release builds, `swift:6.2` (6.2.4) for the first two parts and `swift:6.4.3` for the third.
@@ -318,3 +306,82 @@ Safe mode cost about 20 % more than unsafe mode in the arena-only loop (0.98 ns 
 of section 9, which was measured on battery.
 
 **Comparison with core-swift:** see `docs/COMPARISON.md` (second session).
+
+## 11. Audit of 2026-12-11 (0.3.0)
+
+Four independent AI reviewers (separate model sessions, read-only, given the code but not my conclusions) looked at
+specification conformance, public API and semver risk, documentation claims, and test and CI gaps. Mutation testing, a
+long fuzz run and an API comparison were run here. What was found, and what was done:
+
+**Mutation testing (Measured, macOS, Swift 6.2.3, `swift test` in debug, on a copy of the 0.2.0 tree).** 42 hand-written
+mutants of `Arena.swift` and `Pool.swift`, one change each (comparison flipped, a check removed, an error swapped, an
+increment dropped, a region moved). 37 were killed by the test suite. The 5 survivors:
+
+| Mutant | Why it survived | Now |
+| :-- | :-- | :-- |
+| padded cursor overflow reports `invalidArgument` | the overflow cannot happen: the cursor is at most `capacity`, which is at most `Int.max - 16` | equivalent, kept as a defensive check |
+| `allocate` accepts `count == 0` | `bump` rejects size 0 with the same error | equivalent; a test now pins `count: Int.min` to `invalidArgument` |
+| `capacity + 16` overflow not checked | the wrapped size makes the system allocation fail, which reports the same `outOfMemory` | equivalent, kept |
+| `Pool` rejects capacity 4294967295 | creating that pool needs about 20 GB, so no test did | killed: the range rule is a function, tested at both bounds |
+| `Pool` block aligned to 16 only | no Swift type has an alignment above 16 on the tested platforms (Measured: SIMD types report 16 on arm64) | equivalent there; element alignment is now asserted |
+
+Reviewers listed further mutants that would survive (stride replaced by size, alignment replaced by stride, the pool
+regions misaligned for odd capacities, the debug assertions removed). Tests now cover each: a type with size 9, stride 16
+and alignment 8; the pool layout for four element types and eight capacities; exit tests that expect the debug
+assertions to stop the process. Measured: weakening the `Pool` assertion to accept `capacity` made two exit tests fail.
+
+**Fuzzing (Measured, Swift 6.2.4, aarch64 container).** At 0.2.0: 901 s, 21064410 runs, no crash. The 0.3.0 target also
+checks span positions and that no two allocations overlap (every allocated byte is tagged and read back), runs the pool
+with `Int`, `UInt8` and a 9 byte struct, and checks the value `free` returns. Two mutants were run against it for 60 s:
+one that leaves the cursor one byte short (caught by the `used` check) and one that shifts byte spans one byte down while
+`used` stays right (caught by the new span position check: "byte span does not start at 256").
+The 0.3.0 target ran for 901 s: 12867752 runs (fewer per second than before, because every operation now reads back
+every tagged byte), seed 571344076, no crash, no model mismatch.
+
+**AddressSanitizer leak gate (Measured, Swift 6.2.4).** The old gate searched leak stacks for Terasering symbols, which
+passes silently when symbols are missing. Now leak detection is fatal with one suppression (`libXCTest.so`, 6
+allocations, 368 bytes at exit). A mutant whose `deinit` does not release the arena block made the run fail (exit 1).
+
+**Compile checks.** 22 snippets; all pass on macOS with Swift 6.2.3 and on Linux with Swift 6.2.4 and 6.4.3 (see the
+verification run of the 0.3.0 commit). Swift 6.4 colors its diagnostics, which the stricter matching did not expect at
+first: all failing checks reported FAIL on 6.4.3 until the script removed the color codes.
+
+**Verification of the 0.3.0 tree (Measured, 2026-12-11).** Swift 6.2.4 (aarch64 container): `scripts/verify.sh --linux`
+passes (75 tests, ASan with fatal leak detection, zero reference counting, 22 compile checks, 60 s fuzz). Swift 6.4.3
+(aarch64 container): 75 tests in debug, 71 in release (the 4 exit tests for debug assertions exist only in debug
+builds), ASan passes, zero reference counting passes (safe mode hot function: 190 disassembly lines, 186 at 0.2.0),
+22 compile checks pass. macOS, Swift 6.2.3: 75 tests and 22 compile checks pass. The stricter matching (the error must be on the line marked `rejected`) showed
+that two "data race" checks and the "cannot return" check report their error on a different line than the snippet's
+comment said; the diagnostics were the right ones, and the markers were moved. Two claims in the 0.2.0 documentation were
+wrong and are corrected: an arena in a global (static) variable does hand out spans, and `reset` while one is alive is
+still refused; and the unavailable `Sendable` conformance added in 0.3.0 can be overridden by a client with
+`@unchecked @retroactive Sendable`, which the compiler only warns about (Measured, Swift 6.2.3).
+
+**Public API comparison (Measured).** `swift package diagnose-api-breaking-changes 0.1.1` on the 0.2.0 tree reported one
+breaking change: `Arena.pointer(at:)` renamed to `unsafePointer(at:)`. CI now runs the same comparison against the last
+tag and reports it (it does not fail the build before 1.0.0).
+
+**Counting `unsafe` markers.** `grep -v '^\s*//' Sources/Terasering/*.swift | grep -oE '(^|[^@a-zA-Z_])unsafe [^ ]' | wc -l`
+gives 56 at 0.3.0 (the deprecated forwarding methods add some); `grep -oE '@unsafe'` on the same input gives 5.
+
+**Specification review (Assessment by the reviewer, checked here).** All 33 cases were worked through by hand against
+the code with no mismatch. Wording problems in SPEC 7.1 were fixed (a case has `ops` or `create_error`; only pool values
+are limited to 32 bits). One real defect for 32-bit targets: `Int(handle.index)` traps where `Int` is 32 bits and the
+index is 2^31 or more; fixed by comparing as `UInt64`. Not tested, because no 32-bit target is built.
+
+**API review.** The owner decided the changes listed in CHANGELOG.md under 0.3.0 (typed handles, `free` returning the
+value, stdlib style names with deprecated forwarding methods, `FullyInhabited`, `Arena` not `Sendable`, `ScopeGuard`
+leaving the library) and kept the error enums as the specification names them.
+
+## Not shown
+
+- Platforms examined: aarch64 Linux, x86_64 Linux and arm64 macOS. Not examined: Windows (unsupported), Android and WASI (the platform import exists, but nothing was built or run there), 32-bit targets. Swift 6.4.3 was tested for tests, call counts and disassembly, not for timing or perf. Timing and perf were measured on aarch64 only.
+- The counting shim does not run on macOS, so the dynamic counts exist for Linux only.
+- Debug builds were not examined for call counts. Only `-c release`.
+- Safe mode timing was measured on aarch64 Linux only (battery with Low Power Mode on in section 8, AC power in section 10), not on x86_64 or macOS. Its x86_64 counts are only in the CI log.
+- Strict memory safety: the library target is built with `.strictMemorySafety()` and has no warnings. The expressions that the compiler flagged were marked `unsafe` mechanically, from the compiler's positions (49 at 0.2.0 by the compiler's count; section 11 gives a command that counts them), and `Arena` and `Pool` are marked `@safe`. Those markers are statements by the author, read by independent AI reviewers (STABILITY.md, row 9) but not by a person.
+- The benchmark in section 9 ran on aarch64 Linux, on battery power and again on AC power (section 10), with 3 runs per variant. It was not run on x86_64 or on macOS. The class and `Array` variants measure what one plausible way of writing the loop costs, not the best possible hand-optimized version.
+- `@inlinable` makes the bodies of the hot methods part of the module interface for clients (a source-compatibility
+  commitment). That is a design cost of build B. The library has no stable binary interface requirement yet (Assessment).
+- Non-hot paths (`init`, `ScopeGuard`) do allocate or reference count, by design.
+- 0.3.0 renamed methods and changed `PoolHandle` and `Pool.free`. Sections 1 to 10 were measured with the 0.2.0 names; the hot paths are the same code (section 11 re-runs the zero reference counting check).

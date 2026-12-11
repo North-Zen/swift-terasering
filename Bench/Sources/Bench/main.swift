@@ -45,8 +45,8 @@ func scratchTeraseringUnsafe(_ n: Int) -> UInt64 {
     for i in 0..<n {
         arena.reset()
         do {
-            let a = try arena.alloc(size: 8, align: 8)
-            let b = try arena.alloc(size: 16, align: 16)
+            let a = try arena.allocateOffset(byteCount: 8, alignment: 8)
+            let b = try arena.allocateOffset(byteCount: 16, alignment: 16)
             arena.unsafePointer(at: a).storeBytes(of: UInt64(truncatingIfNeeded: i), as: UInt64.self)
             arena.unsafePointer(at: b).storeBytes(of: UInt64(truncatingIfNeeded: i &* 3), as: UInt64.self)
             sum &+= keep(arena.unsafePointer(at: a).load(as: UInt64.self)) &+ keep(arena.unsafePointer(at: b).load(as: UInt64.self))
@@ -121,7 +121,7 @@ func handlesPool(_ n: Int) -> UInt64 {
         do {
             let h1 = try pool.allocate(i)
             let h2 = try pool.allocate(i &+ 1)
-            try pool.set(h1, try pool.get(h2) &+ 1)
+            try pool.set(h1, to: try pool.get(h2) &+ 1)
             sum &+= keep(UInt64(truncatingIfNeeded: try pool.get(h1)))
             try pool.free(h1)
             try pool.free(h2)

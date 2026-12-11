@@ -9,6 +9,7 @@
 ///
 /// Writing `_ = ScopeGuard { ... }` ends the guard's life at once, so the closure runs immediately. Bind the guard to
 /// a name (`let cleanup = ScopeGuard { ... }`) to keep it until the end of the scope.
+@available(*, deprecated, message: "ScopeGuard leaves Terasering in 0.4.0: it is not about allocation. Use `defer`, or copy this 20 line type into your project (Apache-2.0).")
 public struct ScopeGuard: ~Copyable {
     private let action: () -> Void
 

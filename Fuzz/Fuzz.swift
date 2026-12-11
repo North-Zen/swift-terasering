@@ -25,10 +25,22 @@ private func fuzzArena(_ r: inout Reader) {
     let capacity = 1 + r.byte() * 4 + r.byte() % 4
     guard var arena = try? Arena(capacity: capacity) else { return }
     var used: Int128 = 0
+    // Every successful allocation fills its whole range with a tag byte, and `shadow` records the tag. After each
+    // operation every tagged byte since the last reset is read back: two allocations that overlap, or a span that
+    // does not start where the offset rules say, change a tag and are reported.
+    var shadow = [UInt8](repeating: 0, count: capacity)
+    var nextTag: UInt8 = 1
+    func verifyTags() {
+        for k in 0..<Int(used) where shadow[k] != 0 {
+            let got = unsafe arena.unsafePointer(at: k).load(as: UInt8.self)
+            if got != shadow[k] { mismatch("byte \(k) holds \(got), expected tag \(shadow[k])") }
+        }
+    }
     while !r.atEnd {
         if r.byte() % 16 == 0 {
             arena.reset()
             used = 0
+            for k in 0..<capacity { shadow[k] = 0 }
             continue
         }
         var size = r.byte()
@@ -71,21 +83,25 @@ private func fuzzArena(_ r: inout Reader) {
         switch path {
         case 0:
             var offset = -1
-            do { offset = try arena.alloc(size: size, align: align) } catch { got = error }
+            do { offset = try arena.allocateOffset(byteCount: size, alignment: align) } catch { got = error }
             if got == nil && offset != expectedStart { mismatch("arena offset \(offset) expected \(expectedStart)") }
         case 1:
             do {
-                var span = try arena.allocateBytes(size: size, align: align)
+                var span = try arena.allocateBytes(byteCount: size, alignment: align)
                 if span.count != size { mismatch("byte span count \(span.count) expected \(size)") }
+                let base = unsafe span.withUnsafeMutableBufferPointer { unsafe UnsafeMutableRawPointer($0.baseAddress!) }
+                if unsafe base != arena.unsafePointer(at: expectedStart) { mismatch("byte span does not start at \(expectedStart)") }
                 span[0] = 0xAB
                 span[size - 1] = 0xCD
             } catch { got = error }
         default:
             // The span is written at both ends so that the sanitizer sees any access outside the block.
-            func typed<T: AnyBitPattern>(_ type: T.Type, _ fill: T) {
+            func typed<T: FullyInhabited>(_ type: T.Type, _ fill: T) {
                 do throws(ArenaError) {
                     var span = try arena.allocate(type, count: size)
                     if span.count != size { mismatch("typed span count \(span.count) expected \(size)") }
+                    let base = unsafe span.withUnsafeMutableBufferPointer { unsafe UnsafeMutableRawPointer($0.baseAddress!) }
+                    if unsafe base != arena.unsafePointer(at: expectedStart) { mismatch("typed span does not start at \(expectedStart)") }
                     span[0] = fill
                     span[size - 1] = fill
                 } catch { got = error }
@@ -99,29 +115,49 @@ private func fuzzArena(_ r: inout Reader) {
             }
         }
         if got != expected { mismatch("arena result path \(path) size \(size) align \(align) expected \(String(describing: expected)) got \(String(describing: got))") }
-        if expected == nil { used = expectedEnd }
+        if expected == nil {
+            used = expectedEnd
+            for k in expectedStart..<Int(expectedEnd) {
+                unsafe arena.unsafePointer(at: k).storeBytes(of: nextTag, as: UInt8.self)
+                shadow[k] = nextTag
+            }
+            nextTag = nextTag == 255 ? 1 : nextTag + 1
+        }
         if Int128(arena.used) != used { mismatch("arena used \(arena.used) expected \(used)") }
+        verifyTags()
     }
 }
 
 private struct Slot { var value = 0; var occupied = false; var generation: UInt32 = 0 }
 
+/// An element with size 9, stride 16 and alignment 8, so that the pool layout differs from `Int` and `UInt8`.
+private struct Odd: Equatable { var a: Int64; var b: UInt8 }
+
+/// The pool is run with three element types; `make` turns a model value (0...255) into an element.
 private func fuzzPool(_ r: inout Reader) {
+    switch r.byte() % 3 {
+    case 0: fuzzPool(&r, make: { $0 })
+    case 1: fuzzPool(&r, make: { UInt8(truncatingIfNeeded: $0) })
+    default: fuzzPool(&r, make: { Odd(a: Int64($0) * -1000, b: UInt8(truncatingIfNeeded: $0)) })
+    }
+}
+
+private func fuzzPool<E: BitwiseCopyable & Equatable>(_ r: inout Reader, make: (Int) -> E) {
     let capacity = 1 + r.byte() % 24
-    guard var pool = try? Pool<Int>(capacity: capacity) else { return }
+    guard var pool = try? Pool<E>(capacity: capacity) else { return }
     var slots = [Slot](repeating: Slot(), count: capacity)
     var free = Array((0..<capacity).reversed())
-    var issued: [PoolHandle] = []
+    var issued: [Pool<E>.Handle] = []
 
-    func handle(_ r: inout Reader) -> PoolHandle {
+    func handle(_ r: inout Reader) -> Pool<E>.Handle {
         switch r.byte() % 6 {
-        case 0: return PoolHandle(index: UInt32(capacity + r.byte() % 4), generation: 0)
-        case 1: return PoolHandle(index: UInt32(r.byte() % capacity), generation: UInt32(r.byte() % 4))
-        case 2: return PoolHandle(index: UInt32.max, generation: UInt32.max)
-        default: return issued.isEmpty ? PoolHandle(index: 0, generation: 0) : issued[r.byte() % issued.count]
+        case 0: return Pool<E>.Handle(index: UInt32(capacity + r.byte() % 4), generation: 0)
+        case 1: return Pool<E>.Handle(index: UInt32(r.byte() % capacity), generation: UInt32(r.byte() % 4))
+        case 2: return Pool<E>.Handle(index: UInt32.max, generation: UInt32.max)
+        default: return issued.isEmpty ? Pool<E>.Handle(index: 0, generation: 0) : issued[r.byte() % issued.count]
         }
     }
-    func check(_ h: PoolHandle) -> PoolError? {
+    func check(_ h: Pool<E>.Handle) -> PoolError? {
         let i = Int(h.index)
         if i >= capacity { return .invalidHandle }
         if !slots[i].occupied || slots[i].generation != h.generation { return .stale }
@@ -133,19 +169,21 @@ private func fuzzPool(_ r: inout Reader) {
         case 0, 1, 2:
             let v = r.byte()
             var got: PoolError? = nil
-            var h = PoolHandle(index: 0, generation: 0)
-            do { h = try pool.allocate(v) } catch { got = error }
+            var h = Pool<E>.Handle(index: 0, generation: 0)
+            do throws(PoolError) { h = try pool.allocate(make(v)) } catch { got = error }
             if let i = free.popLast() {
                 slots[i].value = v; slots[i].occupied = true
-                if got != nil || h != PoolHandle(index: UInt32(i), generation: slots[i].generation) { mismatch("pool allocate") }
+                if got != nil || h != Pool<E>.Handle(index: UInt32(i), generation: slots[i].generation) { mismatch("pool allocate") }
                 issued.append(h)
             } else if got != .full { mismatch("pool allocate when full") }
         case 3, 4:
             let h = handle(&r)
             let expected = check(h)
             var got: PoolError? = nil
-            do { try pool.free(h) } catch { got = error }
+            var freed: E? = nil
+            do throws(PoolError) { freed = try pool.free(h) } catch { got = error }
             if got != expected { mismatch("pool free") }
+            if expected == nil && freed != make(slots[Int(h.index)].value) { mismatch("pool free value") }
             if expected == nil {
                 slots[Int(h.index)].occupied = false
                 slots[Int(h.index)].generation &+= 1
@@ -155,16 +193,16 @@ private func fuzzPool(_ r: inout Reader) {
             let h = handle(&r)
             let expected = check(h)
             var got: PoolError? = nil
-            var value = -1
-            do { value = try pool.get(h) } catch { got = error }
+            var value: E? = nil
+            do throws(PoolError) { value = try pool.get(h) } catch { got = error }
             if got != expected { mismatch("pool get") }
-            if expected == nil && value != slots[Int(h.index)].value { mismatch("pool get value") }
+            if expected == nil && value != make(slots[Int(h.index)].value) { mismatch("pool get value") }
         case 6:
             let h = handle(&r)
             let v = r.byte()
             let expected = check(h)
             var got: PoolError? = nil
-            do { try pool.set(h, v) } catch { got = error }
+            do throws(PoolError) { try pool.set(h, to: make(v)) } catch { got = error }
             if got != expected { mismatch("pool set") }
             if expected == nil { slots[Int(h.index)].value = v }
         default:

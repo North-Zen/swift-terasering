@@ -25,6 +25,7 @@ private func errorName(_ e: PoolError) -> String {
     @Test func arenaVectors() throws {
         let cases = try loadVectors("arena")
         #expect(cases.count == 16)
+        #expect(cases.map(\.ops.count).reduce(0, +) == 65)   // a vector that silently lost its ops would show here
         for c in cases {
             if let want = c.createError {
                 do { _ = try Arena(capacity: c.capacity); Issue.record("\(c.name): expected \(want)") }
@@ -37,7 +38,7 @@ private func errorName(_ e: PoolError) -> String {
                 switch op.op {
                 case "alloc":
                     do {
-                        let off = try arena.alloc(size: op.size, align: op.align)
+                        let off = try arena.allocateOffset(byteCount: op.size, alignment: op.align)
                         #expect(op.expectedError == nil, "\(label): expected \(op.expectedError ?? "")")
                         #expect(op.expectedOffset == off, "\(label)")
                     } catch {
@@ -58,6 +59,7 @@ private func errorName(_ e: PoolError) -> String {
     @Test func poolVectors() throws {
         let cases = try loadVectors("pool")
         #expect(cases.count == 17)
+        #expect(cases.map(\.ops.count).reduce(0, +) == 80)
         for c in cases {
             if let want = c.createError {
                 do { _ = try Pool<Int>(capacity: c.capacity); Issue.record("\(c.name): expected \(want)") }
@@ -65,16 +67,19 @@ private func errorName(_ e: PoolError) -> String {
                 continue
             }
             var pool = try Pool<Int>(capacity: c.capacity)
-            var bound: [String: PoolHandle] = [:]
+            var bound: [String: PoolHandle<Int>] = [:]
 
             for (n, op) in c.ops.enumerated() {
                 let label = "\(c.name) op \(n) (\(op.op))"
-                var handle = PoolHandle(index: .max, generation: .max)
+                var handle = PoolHandle<Int>(index: .max, generation: .max)
                 if let name = op.handleName {
                     guard let h = bound[name] else { Issue.record("\(label): unbound handle \(name)"); continue }
                     handle = h
                 } else if let lit = op.handleLiteral {
-                    handle = PoolHandle(index: UInt32(lit.index), generation: UInt32(lit.generation))
+                    guard let i = UInt32(exactly: lit.index), let g = UInt32(exactly: lit.generation) else {
+                        Issue.record("\(label): literal handle outside UInt32"); continue
+                    }
+                    handle = PoolHandle<Int>(index: i, generation: g)
                 }
                 do {
                     switch op.op {
@@ -91,7 +96,7 @@ private func errorName(_ e: PoolError) -> String {
                         let v = try pool.get(handle)
                         #expect(op.expectedValue == v, "\(label)")
                     case "set":
-                        try pool.set(handle, op.value)
+                        try pool.set(handle, to: op.value)
                         #expect(op.expectedOK, "\(label)")
                     case "count":
                         #expect(op.expectedValue == pool.count, "\(label)")

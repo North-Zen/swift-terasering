@@ -5,7 +5,7 @@ import Terasering
 // optimizer crash on Linux, which is why allocateBytes returns MutableSpan<UInt8>.
 func run() throws -> Int {
     let arena = try Arena(capacity: 64)
-    var bytes = try arena.allocateBytes(size: 8, align: 8)
+    var bytes = try arena.allocateBytes(byteCount: 8, alignment: 8)
     bytes[0] = 99
     bytes[7] = 7
     return bytes.count + Int(bytes[0]) + Int(bytes[7])

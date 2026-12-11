@@ -1,0 +1,3 @@
+# Leaks of the toolchain's XCTest runner at process exit (seen with Swift 6.2.4 on Linux: XCTMain, XCTestSuiteRun).
+# Everything else, Terasering included, makes the ASan run fail.
+leak:libXCTest.so

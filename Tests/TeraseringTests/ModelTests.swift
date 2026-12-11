@@ -54,7 +54,7 @@ private func name(_ e: PoolError?) -> String { e.map { "\($0)" } ?? "ok" }
                     }
                     var got: ArenaError? = nil
                     var offset = -1
-                    do { offset = try arena.alloc(size: size, align: align) } catch { got = error }
+                    do { offset = try arena.allocateOffset(byteCount: size, alignment: align) } catch { got = error }
                     #expect(name(got) == name(expected), "round \(round) step \(step) size \(size) align \(align)")
                     if expected == nil { #expect(offset == expectedOffset, "round \(round) step \(step)") }
                 }
@@ -72,16 +72,16 @@ private func name(_ e: PoolError?) -> String { e.map { "\($0)" } ?? "ok" }
             var pool = try Pool<Int>(capacity: capacity)
             var slots = [Slot](repeating: Slot(), count: capacity)
             var free = Array((0..<capacity).reversed())       // last element is the top
-            var issued: [PoolHandle] = []                     // every handle ever issued, valid or not
+            var issued: [PoolHandle<Int>] = []                     // every handle ever issued, valid or not
 
-            func refHandle() -> PoolHandle {
+            func refHandle() -> PoolHandle<Int> {
                 switch rng.below(10) {
-                case 0: return PoolHandle(index: UInt32(capacity + rng.below(3)), generation: 0)   // out of range
-                case 1: return PoolHandle(index: UInt32(rng.below(capacity)), generation: UInt32(rng.below(4)))
-                default: return issued.isEmpty ? PoolHandle(index: 0, generation: 0) : issued[rng.below(issued.count)]
+                case 0: return PoolHandle<Int>(index: UInt32(capacity + rng.below(3)), generation: 0)   // out of range
+                case 1: return PoolHandle<Int>(index: UInt32(rng.below(capacity)), generation: UInt32(rng.below(4)))
+                default: return issued.isEmpty ? PoolHandle<Int>(index: 0, generation: 0) : issued[rng.below(issued.count)]
                 }
             }
-            func refCheck(_ h: PoolHandle) -> PoolError? {
+            func refCheck(_ h: PoolHandle<Int>) -> PoolError? {
                 let i = Int(h.index)
                 if i >= capacity { return .invalidHandle }
                 if !slots[i].occupied || slots[i].generation != h.generation { return .stale }
@@ -94,12 +94,12 @@ private func name(_ e: PoolError?) -> String { e.map { "\($0)" } ?? "ok" }
                 case 0, 1, 2:
                     let v = rng.below(1000)
                     var got: PoolError? = nil
-                    var h = PoolHandle(index: 0, generation: 0)
+                    var h = PoolHandle<Int>(index: 0, generation: 0)
                     do { h = try pool.allocate(v) } catch { got = error }
                     if let i = free.popLast() {
                         slots[i].value = v; slots[i].occupied = true
                         #expect(got == nil, "\(label)")
-                        #expect(h == PoolHandle(index: UInt32(i), generation: slots[i].generation), "\(label)")
+                        #expect(h == PoolHandle<Int>(index: UInt32(i), generation: slots[i].generation), "\(label)")
                         issued.append(h)
                     } else {
                         #expect(got == .full, "\(label)")
@@ -128,7 +128,7 @@ private func name(_ e: PoolError?) -> String { e.map { "\($0)" } ?? "ok" }
                     let v = rng.below(1000)
                     let expected = refCheck(h)
                     var got: PoolError? = nil
-                    do { try pool.set(h, v) } catch { got = error }
+                    do { try pool.set(h, to: v) } catch { got = error }
                     #expect(name(got) == name(expected), "\(label)")
                     if expected == nil { slots[Int(h.index)].value = v }
                 default:

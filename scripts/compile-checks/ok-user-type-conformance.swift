@@ -3,7 +3,7 @@
 import Terasering
 
 struct Point { var x: Float; var y: Float }
-extension Point: AnyBitPattern {}   // the caller's promise that every bit pattern is a valid Point (not checked by the compiler)
+extension Point: FullyInhabited {}   // the caller's promise that every bit pattern is a valid Point (not checked by the compiler)
 
 func run() throws -> Float {
     let arena = try Arena(capacity: 64)

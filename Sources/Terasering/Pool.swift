@@ -1,5 +1,12 @@
-/// A reference to one slot of a `Pool`: the slot index plus the slot's generation when it was issued.
-public struct PoolHandle: Hashable, Sendable {
+/// A reference to one slot of a `Pool<Element>`: the slot index plus the slot's generation when it was issued.
+///
+/// The element type is part of the handle's type, so a handle from a `Pool<Int>` cannot be given to a `Pool<Float>`.
+/// A handle from one pool given to another pool of the same element type is not detected: it is checked against
+/// that pool's slots like any other handle (specification section 4.2).
+///
+/// The initializer is public so that a handle can be stored outside Swift (for example as two integers) and
+/// rebuilt; a handle built from values that were never issued is reported as `invalidHandle` or `stale`.
+public struct PoolHandle<Element: BitwiseCopyable>: Hashable, Sendable {
     public let index: UInt32
     public let generation: UInt32
 
@@ -16,8 +23,8 @@ public struct PoolHandle: Hashable, Sendable {
 /// list. Creation is the only operation that allocates, and the block is released exactly once, when the
 /// pool's life ends. The type is noncopyable, so there is one owner and no use after `consume`.
 ///
-/// Free slots are reused in last in, first out order. All operations are O(1) except `reset`, which is
-/// O(capacity).
+/// Free slots are reused in last in, first out order (specification section 4.4). All operations are O(1) except
+/// `init` and `reset`, which are O(capacity).
 ///
 /// Handle limit: a handle can name a value other than the one it was issued for only after the 32-bit
 /// generation of its slot wraps, that is after 4294967296 frees of that single slot.
@@ -34,6 +41,9 @@ public struct PoolHandle: Hashable, Sendable {
     @usableFromInline internal let freeStack: UnsafeMutablePointer<UInt32>
     @usableFromInline internal var freeCount: Int
 
+    /// The handle type of this pool.
+    public typealias Handle = PoolHandle<Element>
+
     /// The number of slots, fixed at creation.
     public let capacity: Int
 
@@ -44,7 +54,7 @@ public struct PoolHandle: Hashable, Sendable {
     /// - Throws: `invalidArgument` unless `capacity` is in 1...4294967295, `outOfMemory` if the memory
     ///   cannot be obtained.
     public init(capacity: Int) throws(PoolError) {
-        guard capacity >= 1, UInt64(capacity) <= UInt64(UInt32.max) else { throw .invalidArgument }
+        guard Pool.isValidCapacity(capacity) else { throw .invalidArgument }
 
         // Layout: elements, then generations (UInt32), occupied flags (Bool), free stack (UInt32).
         // Every step is checked, so a request that does not fit in `Int` reports `outOfMemory`
@@ -76,6 +86,11 @@ public struct PoolHandle: Hashable, Sendable {
         unsafe Block.release(base)
     }
 
+    /// Specification section 4.3: 1...4294967295 (the largest index must fit in a 32-bit handle).
+    internal static func isValidCapacity(_ capacity: Int) -> Bool {
+        capacity >= 1 && UInt64(capacity) <= UInt64(UInt32.max)
+    }
+
     /// Byte offsets of the four regions of the block and its total size, or nil if they do not fit in `Int`.
     internal static func layout(capacity: Int)
         -> (generations: Int, occupied: Int, freeStack: Int, total: Int)?
@@ -105,61 +120,81 @@ public struct PoolHandle: Hashable, Sendable {
     }
 
     /// Checks a handle and returns its slot index.
-    @inlinable internal func slot(of handle: PoolHandle) throws(PoolError) -> Int {
-        let i = Int(handle.index)
-        guard i < capacity else { throw .invalidHandle }
+    @inlinable internal func slot(of handle: Handle) throws(PoolError) -> Int {
+        // Compared as UInt64: where `Int` is 32 bits wide, `Int(handle.index)` would trap for an index of 2^31 or more.
+        guard UInt64(handle.index) < UInt64(capacity) else { throw .invalidHandle }
+        let i = Int(truncatingIfNeeded: handle.index)
         guard unsafe occupied[i], unsafe generations[i] == handle.generation else { throw .stale }
         return i
     }
 
     /// Stores `value` in the slot on top of the free list and returns a handle to it.
     /// - Throws: `full` if every slot is occupied.
-    @inlinable public mutating func allocate(_ value: Element) throws(PoolError) -> PoolHandle {
+    @inlinable public mutating func allocate(_ value: Element) throws(PoolError) -> Handle {
         guard freeCount > 0 else { throw .full }
         freeCount -= 1
         let i = unsafe Int(freeStack[freeCount])
         unsafe (elements + i).initialize(to: value)
         unsafe occupied[i] = true
-        return unsafe PoolHandle(index: UInt32(truncatingIfNeeded: i), generation: generations[i])
+        return unsafe Handle(index: UInt32(truncatingIfNeeded: i), generation: generations[i])
     }
 
-    /// Frees the slot. Its generation is incremented (wrapping), so every handle issued for it becomes stale.
+    /// Frees the slot and returns the value it held. Its generation is incremented (wrapping), so every handle issued
+    /// for it becomes stale.
     /// - Throws: `invalidHandle` if the index is out of range, `stale` if the slot is free or reused.
-    @inlinable public mutating func free(_ handle: PoolHandle) throws(PoolError) {
+    @discardableResult
+    @inlinable public mutating func free(_ handle: Handle) throws(PoolError) -> Element {
         let i = try slot(of: handle)
+        let value = unsafe elements[i]
         unsafe occupied[i] = false
         unsafe generations[i] &+= 1
         unsafe freeStack[freeCount] = UInt32(truncatingIfNeeded: i)
         freeCount += 1
+        return value
     }
 
     /// Returns the value of the slot. Does not change state.
     /// - Throws: `invalidHandle` or `stale`, as for `free`.
-    @inlinable public func get(_ handle: PoolHandle) throws(PoolError) -> Element {
+    @inlinable public func get(_ handle: Handle) throws(PoolError) -> Element {
         let i = try slot(of: handle)
         return unsafe elements[i]
     }
 
     /// Replaces the value of the slot. Does not change the generation.
     /// - Throws: `invalidHandle` or `stale`, as for `free`.
-    @inlinable public mutating func set(_ handle: PoolHandle, _ value: Element) throws(PoolError) {
+    @inlinable public mutating func set(_ handle: Handle, to value: Element) throws(PoolError) {
         let i = try slot(of: handle)
         unsafe elements[i] = value
     }
 
+    @available(*, deprecated, renamed: "set(_:to:)")
+    @inlinable public mutating func set(_ handle: Handle, _ value: Element) throws(PoolError) {
+        try set(handle, to: value)
+    }
+
     /// Unsafe mode: the value of the slot at `index`, with no check of occupancy or generation.
-    /// Reading a free slot returns whatever bytes it holds. `index` must be below `capacity`, which is not checked
-    /// beyond a debug assertion.
-    @unsafe @inlinable public func unsafeGet(index: Int) -> Element {
+    /// Reading a free slot returns whatever bytes it holds; a slot that was never allocated holds bytes that were
+    /// never initialized. `index` must be below `capacity`, which is not checked beyond a debug assertion.
+    @unsafe @inlinable public func unsafeGet(at index: Int) -> Element {
         assert(index >= 0 && index < capacity, "index outside the pool")
         return unsafe elements[index]
     }
 
     /// Unsafe mode: stores `value` in the slot at `index`, with no check of occupancy or generation.
     /// Writing a free slot changes bytes that the next `allocate` will overwrite. `index` must be below `capacity`.
-    @unsafe @inlinable public mutating func unsafeSet(index: Int, _ value: Element) {
+    @unsafe @inlinable public mutating func unsafeSet(at index: Int, to value: Element) {
         assert(index >= 0 && index < capacity, "index outside the pool")
         unsafe elements[index] = value
+    }
+
+    @available(*, deprecated, renamed: "unsafeGet(at:)")
+    @unsafe @inlinable public func unsafeGet(index: Int) -> Element {
+        unsafe unsafeGet(at: index)
+    }
+
+    @available(*, deprecated, renamed: "unsafeSet(at:to:)")
+    @unsafe @inlinable public mutating func unsafeSet(index: Int, _ value: Element) {
+        unsafe unsafeSet(at: index, to: value)
     }
 
     /// Frees every occupied slot, increments its generation (wrapping) and rebuilds the free list in its

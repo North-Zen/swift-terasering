@@ -3,6 +3,56 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
+## 0.3.0 (unreleased)
+
+Pre-1.0: the API may still change. This version is the result of an audit (docs/RESULTS.md, section 11) and makes the
+API changes that are cheap now and expensive after 1.0. The 0.2.0 names still compile with a deprecation warning,
+except `PoolHandle`, whose type changed. Deprecated names are removed in 0.4.0. A table of renames is in
+docs/USAGE.md.
+
+### Changed
+- **Breaking:** `PoolHandle` is now `PoolHandle<Element>` (also spelled `Pool<Element>.Handle`), so a handle from a
+  `Pool<Int>` cannot be given to a `Pool<Float>` (a compile error, checked).
+- **Breaking (return type):** `Pool.free(_:)` returns the value the slot held (`@discardableResult`).
+- Renamed, old name deprecated: `Arena.alloc(size:align:)` to `allocateOffset(byteCount:alignment:)`,
+  `allocateBytes(size:align:)` to `allocateBytes(byteCount:alignment:)`, `AnyBitPattern` to `FullyInhabited`,
+  `Pool.set(_:_:)` to `set(_:to:)`, `unsafeGet(index:)` to `unsafeGet(at:)`, `unsafeSet(index:_:)` to
+  `unsafeSet(at:to:)`.
+- `ScopeGuard` is deprecated and leaves the library in 0.4.0: it is not about allocation.
+- `Arena` declares its `Sendable` conformance unavailable, so passing it where `Sendable` is required is a compile error
+  (checked). A client can still override that with `@unchecked Sendable` and gets only a warning (Measured).
+- Documentation: `capacity` counts data bytes only; the alignment limit of 16 is described as current; `Pool` says that
+  `init` is also O(capacity); the error enums are closed (they are the specification's error names).
+
+### Fixed
+- `Pool` handle check: the index is compared as a 64-bit value, so where `Int` is 32 bits wide an index of 2^31 or more
+  reports `invalidHandle` instead of trapping (found by reading; 32-bit targets are not built).
+
+### Added
+- Tests for gaps found by mutation testing and review: element types whose size, stride and alignment differ, every
+  standard `FullyInhabited` conformance, the pool block layout (regions aligned and disjoint for several element types
+  and capacities), the exact pool capacity bounds, stale handles after `reset` for every operation, the deprecated names,
+  and the debug assertions of the unsafe accessors (exit tests). 75 tests in total.
+- The conformance vector loader is strict: unknown keys, missing fields and empty cases are errors, and the total number
+  of operations is checked.
+- Compile checks: pointers are rejected as element types, a static arena hands out spans and refuses `reset` while one is
+  alive, a handle of another element type is rejected, `Arena` is not `Sendable`, a SIMD type conforms with
+  `@retroactive`, the 0.2.0 names still compile. An expected error now only counts on the line marked `rejected`
+  (22 snippets).
+- Fuzzing: each span must start where the offset rules say, every allocated byte is tagged and read back so that
+  overlapping allocations are found, the pool runs with three element types, and `free` must return the stored value.
+  The log prints the random seed.
+- AddressSanitizer: leak detection is fatal, with a suppression for the toolchain's XCTest runner only, and the script
+  stops when `llvm-symbolizer` is missing.
+- CI: Linux aarch64 runners next to x86_64, and a job that reports public API changes since the last tag.
+
+### Corrections to the 0.2.0 notes below
+- The minimum toolchain did not change between 0.1.1 and 0.2.0 (both need Swift 6.2); support for 6.0 and 6.1 existed
+  only between the two tags.
+- `Arena.allocate(_:count:)` did not exist in 0.1.1, so the `AnyBitPattern` bound was not a breaking change for users
+  of a released version.
+- The fuzz run in CI happens on pushes to `main` and on pull requests, not on every push.
+
 ## 0.2.0 (2026-12-11)
 
 Pre-1.0: the API may still change. See docs/STABILITY.md for what is missing before 1.0.

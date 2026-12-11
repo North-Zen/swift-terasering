@@ -16,6 +16,8 @@ BIN=/tmp/fuzz/target
 cd /tmp/fuzz
 "$BIN" -max_total_time="$SECONDS_TO_RUN" -max_len=512 corpus > /tmp/fuzz/run.log 2>&1
 STATUS=$?
+# libFuzzer picks a random seed; print it so that a failing run can be repeated with -seed=<n>.
+grep -m1 "Seed:" /tmp/fuzz/run.log
 tail -25 /tmp/fuzz/run.log
 echo "fuzz exit: $STATUS"
 exit $STATUS

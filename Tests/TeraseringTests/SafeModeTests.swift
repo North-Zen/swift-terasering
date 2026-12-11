@@ -4,7 +4,7 @@ import Terasering
 // Safe mode of Arena (spans that borrow the arena) and unsafe mode of Pool. What the compiler refuses is checked by
 // scripts/check-safety-compile.sh, because a test cannot contain code that does not compile.
 
-extension SIMD8: AnyBitPattern where Scalar == Double {}   // a user conformance, used to test alignment above 16
+extension SIMD8: FullyInhabited where Scalar == Double {}   // a user conformance, used to test alignment above 16
 
 private func arenaError(_ body: () throws(ArenaError) -> Void) -> ArenaError? {
     do { try body(); return nil } catch { return error }
@@ -33,7 +33,7 @@ private func sumInOtherTask(_ arena: consuming sending Arena) async -> Int {
         let a = try Arena(capacity: 64)
         var x = try a.allocate(UInt64.self, count: 2)
         var y = try a.allocate(UInt8.self, count: 3)
-        var z = try a.allocateBytes(size: 8, align: 8)
+        var z = try a.allocateBytes(byteCount: 8, alignment: 8)
         x[0] = 11; x[1] = 22
         y[0] = 1; y[1] = 2; y[2] = 3
         z[0] = 99; z[7] = 7
@@ -58,9 +58,9 @@ private func sumInOtherTask(_ arena: consuming sending Arena) async -> Int {
         #expect(arenaError { () throws(ArenaError) in _ = try a.allocate(UInt8.self, count: -1) } == .invalidArgument)
         #expect(arenaError { () throws(ArenaError) in _ = try a.allocate(UInt64.self, count: 3) } == .full)
         #expect(arenaError { () throws(ArenaError) in _ = try a.allocate(UInt64.self, count: Int.max) } == .full)   // size overflows
-        #expect(arenaError { () throws(ArenaError) in _ = try a.allocateBytes(size: 0, align: 1) } == .invalidArgument)
-        #expect(arenaError { () throws(ArenaError) in _ = try a.allocateBytes(size: 4, align: 3) } == .invalidArgument)
-        #expect(arenaError { () throws(ArenaError) in _ = try a.allocateBytes(size: 100, align: 1) } == .full)
+        #expect(arenaError { () throws(ArenaError) in _ = try a.allocateBytes(byteCount: 0, alignment: 1) } == .invalidArgument)
+        #expect(arenaError { () throws(ArenaError) in _ = try a.allocateBytes(byteCount: 4, alignment: 3) } == .invalidArgument)
+        #expect(arenaError { () throws(ArenaError) in _ = try a.allocateBytes(byteCount: 100, alignment: 1) } == .full)
         #expect(a.used == 4)
     }
 
@@ -88,11 +88,11 @@ private func sumInOtherTask(_ arena: consuming sending Arena) async -> Int {
 
     @Test func bothModesShareTheCursor() throws {
         var a = try Arena(capacity: 64)
-        let offset = try a.alloc(size: 8, align: 8)
+        let offset = try a.allocateOffset(byteCount: 8, alignment: 8)
         #expect(offset == 0)
         let s = try a.allocate(UInt8.self, count: 4)
         #expect(s.count == 4)
-        let next = try a.alloc(size: 1, align: 1)
+        let next = try a.allocateOffset(byteCount: 1, alignment: 1)
         #expect(next == 12)
     }
 
@@ -105,8 +105,8 @@ private func sumInOtherTask(_ arena: consuming sending Arena) async -> Int {
     @Test func poolUnsafeAccessMatchesCheckedAccess() throws {
         var p = try Pool<Int>(capacity: 4)
         let h = try p.allocate(7)
-        #expect(p.unsafeGet(index: Int(h.index)) == 7)
-        p.unsafeSet(index: Int(h.index), 9)
+        #expect(p.unsafeGet(at: Int(h.index)) == 7)
+        p.unsafeSet(at: Int(h.index), to: 9)
         #expect(try p.get(h) == 9)
     }
 }

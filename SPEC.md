@@ -158,7 +158,7 @@ An implementation conforms when:
 
 ### 7.1 Vector format
 
-Each file has `suite` (`"arena"` or `"pool"`) and `cases`. Each case has `name`, `capacity`, and `ops`, a list run in order against a fresh instance. Each op has `op` plus arguments, an optional `as` (a name to bind the op's returned handle to, pool only), and `expect`.
+Each file has `suite` (`"arena"` or `"pool"`) and `cases`. Each case has `name` and `capacity`, and either `ops`, a non-empty list run in order against a fresh instance, or `create_error` (below). Each op has `op` plus arguments, an optional `as` (a name to bind the op's returned handle to, pool only), and `expect`.
 
 | `op` (arena) | Arguments | Success `expect` |
 | :-- | :-- | :-- |
@@ -175,7 +175,7 @@ Each file has `suite` (`"arena"` or `"pool"`) and `cases`. Each case has `name`,
 | `count` | none | `{"value": n}` |
 | `reset` | none | `{"ok": true}` |
 
-A `handle` argument is either a name bound earlier with `as`, or a literal `{"index": i, "generation": g}`. Pool element values are integers, and vector values fit in a signed 32-bit integer, so every port can use its natural integer type. A case may carry a `note` field, and readers ignore unknown fields. A port whose argument type cannot hold a value used in a case (for example 4294967296 as a capacity in a language with 32-bit integers) may skip that case and must say so in its report. A failing op has `expect` of the form `{"error": "<Name>"}`. Creation errors are tested by cases that set `create_error`, with no `ops`: `{"capacity": 0, "create_error": "InvalidArgument"}`.
+A `handle` argument is either a name bound earlier with `as`, or a literal `{"index": i, "generation": g}`. Pool element values (`value`) are integers that fit in a signed 32-bit integer, so every port can use its natural integer type for them. Other numbers (capacities, sizes, handle indices and generations) can be larger, up to 9007199254740991, the largest integer every JSON reader keeps exactly. A case may carry a `note` field, and readers ignore unknown fields. A port whose argument type cannot hold a value used in a case (for example 4294967296 as a capacity in a language with 32-bit integers) may skip that case and must say so in its report. A failing op has `expect` of the form `{"error": "<Name>"}`. Creation errors are tested by cases that set `create_error`, with no `ops`: `{"capacity": 0, "create_error": "InvalidArgument"}`.
 
 ## 8. Open questions
 
@@ -188,3 +188,4 @@ A `handle` argument is either a name bound earlier with `as`, or a literal `{"in
 ## Revision history
 
 - Revision 1 (2026-12-11): decisions from the first port (Swift): negative and out of range arguments, the unobservable check order, fallible allocation and overcommit, the cost of pool creation, the range of vector values, the wrap test requirement and the definition of "zero per iteration". Added 17 vectors. No change to the behavior of any operation.
+- Revision 1, wording fix (2026-12-11): section 7.1 now says that a case has either `ops` or `create_error`, and that only pool element values are limited to 32 bits; vector notes point to section 7.1. Found by an independent review. No change to any operation or vector expectation.

@@ -14,7 +14,7 @@ private func expectError<T: ~Copyable>(
     #expect(got == expected, Comment(rawValue: note), sourceLocation: sourceLocation)
 }
 
-private func h(_ i: UInt32, _ g: UInt32) -> PoolHandle { PoolHandle(index: i, generation: g) }
+private func h<E: BitwiseCopyable>(_ i: UInt32, _ g: UInt32) -> PoolHandle<E> { PoolHandle(index: i, generation: g) }
 
 @Suite struct PoolCreationTests {
     @Test func capacityRange() {
@@ -98,7 +98,7 @@ private func h(_ i: UInt32, _ g: UInt32) -> PoolHandle { PoolHandle(index: i, ge
     @Test func invalidHandleIsReportedBeforeStale() throws {
         var p = try Pool<Int>(capacity: 2)
         expectError(.invalidHandle) { () throws(PoolError) in try p.get(h(9, 123)) }
-        expectError(.invalidHandle) { () throws(PoolError) in try p.set(h(9, 123), 1) }
+        expectError(.invalidHandle) { () throws(PoolError) in try p.set(h(9, 123), to: 1) }
     }
 
     @Test func getDoesNotChangeState() throws {
@@ -112,10 +112,10 @@ private func h(_ i: UInt32, _ g: UInt32) -> PoolHandle { PoolHandle(index: i, ge
     @Test func setReplacesValueAndKeepsGeneration() throws {
         var p = try Pool<Int>(capacity: 2)
         let a = try p.allocate(1)
-        try p.set(a, 99)
+        try p.set(a, to: 99)
         #expect(try p.get(a) == 99)
         try p.free(a)
-        expectError(.stale) { () throws(PoolError) in try p.set(a, 5) }
+        expectError(.stale) { () throws(PoolError) in try p.set(a, to: 5) }
         expectError(.stale) { () throws(PoolError) in try p.get(a) }
     }
 

@@ -3,11 +3,12 @@
 # Each file in scripts/compile-checks/ is built as a separate consumer package that depends on this repository,
 # in release mode (an optimizer crash on Swift 6.2.4 for Linux only showed in optimized builds).
 # The first line says what to expect:  "// expect: compile"  or  "// expect-error: <text in the compiler output>".
-# An "expect-error" check passes only if the build fails AND the output contains the text, so a snippet that fails
-# for another reason (a typo) does not pass. Works on macOS and Linux. Usage: check-safety-compile.sh [repo-root]
+# An "expect-error" check passes only if the build fails AND an error with that text is reported on a line of the
+# snippet that contains the word "rejected", so a snippet that fails for another reason (a typo) does not pass. Works on macOS and Linux. Usage: check-safety-compile.sh [repo-root]
 ROOT=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 WORK=$(mktemp -d)
 FAILED=0
+ESC=$(printf '\033')
 swift --version 2>&1 | head -1
 for f in "$ROOT"/scripts/compile-checks/*.swift; do
   name=$(basename "$f" .swift)
@@ -30,13 +31,23 @@ let package = Package(
     swiftLanguageModes: [.v6]
 )
 PKG
-  (cd "$d" && swift build -c release --scratch-path "$WORK/build-$name" > "$d/out.log" 2>&1); status=$?
+  (cd "$d" && swift build -c release --scratch-path "$WORK/build-$name" > "$d/raw.log" 2>&1); status=$?
+  # Swift 6.4 colors its diagnostics; remove the color codes so that the patterns below see plain text.
+  sed "s/$ESC\[[0-9;]*m//g" "$d/raw.log" > "$d/out.log"
   case "$want" in
     "// expect: compile")
       if [ $status -eq 0 ]; then echo "PASS  $name (compiles)"; else echo "FAIL  $name (should compile)"; tail -15 "$d/out.log"; FAILED=1; fi ;;
     "// expect-error: "*)
       text=${want#"// expect-error: "}
-      if [ $status -ne 0 ] && grep -q "$text" "$d/out.log"; then echo "PASS  $name (refused: $text)"
+      # The error must be reported on a line of the snippet that says "rejected", with the expected text in the
+      # error message itself (fixed string, not a pattern), so an unrelated error elsewhere does not count.
+      lines=$(grep -n 'rejected' "$f" | cut -d: -f1)
+      hit=0
+      for n in $lines; do
+        if grep "main.swift:$n:[0-9]*: error: " "$d/out.log" | grep -qF -- "$text"; then hit=1; fi
+      done
+      if [ -z "$lines" ]; then echo "FAIL  $name (no line says 'rejected')"; FAILED=1; continue; fi
+      if [ $status -ne 0 ] && [ $hit -eq 1 ]; then echo "PASS  $name (refused: $text)"
       else echo "FAIL  $name (expected a build error containing: $text, build status $status)"; tail -15 "$d/out.log"; FAILED=1; fi ;;
     *) echo "FAIL  $name (first line must be an expectation)"; FAILED=1 ;;
   esac
