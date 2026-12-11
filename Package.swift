@@ -12,6 +12,12 @@ let package = Package(
             name: "Terasering",
             path: "Sources/Terasering"
         ),
+        // Measurement harness for the zero-ARC check. Not a product of the package.
+        .executableTarget(
+            name: "HotLoop",
+            dependencies: ["Terasering"],
+            path: "Sources/HotLoop"
+        ),
         .testTarget(
             name: "TeraseringTests",
             dependencies: ["Terasering"],

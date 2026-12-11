@@ -11,7 +11,24 @@ specification is [SPEC.md](SPEC.md), and the conformance vectors are in [vectors
 - Both are noncopyable values that own their block and release it exactly once when they end.
 - The library target has no dependencies and does not import Foundation.
 
-Nothing here is a performance claim. Measured results, with toolchain versions and commands, will
-be recorded in `docs/RESULTS.md`.
+## What it does not provide
+
+- Zeroing or initialization of memory. `Arena` memory is whatever the block contained.
+- Destruction of elements. `Pool<Element>` requires `BitwiseCopyable`: plain bytes, no references.
+- Protection against using an arena offset after `reset`.
+- Thread safety. One owner, external synchronization if shared.
+- Growth. Capacity is fixed at creation.
+- Generation wrap: a pool handle can name another value only after the 32-bit generation of its slot wraps,
+  after 4294967296 frees of that single slot.
+
+## Evidence
+
+Measured results with toolchain versions and commands are in [docs/RESULTS.md](docs/RESULTS.md). Observed
+`deinit` timing of `ScopeGuard` is in [NOTES.md](NOTES.md). Nothing is claimed beyond what is recorded there.
+
+## Tests
+
+`./scripts/test.sh` (adds the Testing framework path when only the Command Line Tools are installed).
+The conformance test runs every case in `vectors/`.
 
 Requires Swift 6.2 or newer.

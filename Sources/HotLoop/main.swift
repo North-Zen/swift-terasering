@@ -1,0 +1,37 @@
+// Measurement harness for the zero-ARC check (SPEC.md section 7, item 3). It is not part of the library.
+// It runs a tight loop that uses an Arena and a Pool, and prints a checksum so the work cannot be removed.
+import Terasering
+
+/// The hot function. It is kept out of line so that its disassembly can be inspected on its own.
+@inline(never)
+func hot(iterations: Int, arena: inout Arena, pool: inout Pool<Int>) -> UInt64 {
+    var sum: UInt64 = 0
+    for i in 0..<iterations {
+        do {
+            arena.reset()
+            let a = try arena.alloc(size: 8, align: 8)
+            let b = try arena.alloc(size: 16, align: 16)
+            arena.pointer(at: a).storeBytes(of: UInt64(truncatingIfNeeded: i), as: UInt64.self)
+            arena.pointer(at: b).storeBytes(of: UInt64(truncatingIfNeeded: i &* 3), as: UInt64.self)
+            sum &+= arena.pointer(at: a).load(as: UInt64.self) &+ arena.pointer(at: b).load(as: UInt64.self)
+
+            let h1 = try pool.allocate(i)
+            let h2 = try pool.allocate(i &+ 1)
+            try pool.set(h1, try pool.get(h2) &+ 1)
+            sum &+= UInt64(truncatingIfNeeded: try pool.get(h1))
+            try pool.free(h1)
+            try pool.free(h2)
+        } catch {
+            sum &+= 1_000_000_007   // never expected; makes a failure visible in the checksum
+        }
+    }
+    return sum
+}
+
+var iterations = 1
+if CommandLine.arguments.count > 1, let n = Int(CommandLine.arguments[1]) { iterations = n }
+
+var arena = try Arena(capacity: 256)
+var pool = try Pool<Int>(capacity: 16)
+let checksum = hot(iterations: iterations, arena: &arena, pool: &pool)
+print("iterations=\(iterations) checksum=\(checksum) used=\(arena.used) count=\(pool.count)")
