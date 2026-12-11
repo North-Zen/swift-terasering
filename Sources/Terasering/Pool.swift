@@ -1,0 +1,149 @@
+/// A reference to one slot of a `Pool`: the slot index plus the slot's generation when it was issued.
+public struct PoolHandle: Hashable, Sendable {
+    public let index: UInt32
+    public let generation: UInt32
+
+    public init(index: UInt32, generation: UInt32) {
+        self.index = index
+        self.generation = generation
+    }
+}
+
+/// A fixed-capacity pool of slots for one trivial element type, with generational handles
+/// (specification section 4).
+///
+/// The pool owns one block that holds the elements, the per-slot generation and occupied flag, and the free
+/// list. Creation is the only operation that allocates, and the block is released exactly once, when the
+/// pool's life ends. The type is noncopyable, so there is one owner and no use after `consume`.
+///
+/// Free slots are reused in last in, first out order. All operations are O(1) except `reset`, which is
+/// O(capacity).
+///
+/// Handle limit: a handle can name a value other than the one it was issued for only after the 32-bit
+/// generation of its slot wraps, that is after 4294967296 frees of that single slot.
+///
+/// What this type does not provide: zeroing or initialization of element memory beyond the values you
+/// store, destruction of elements (`Element` must be `BitwiseCopyable`, plain bytes with no references),
+/// and thread safety.
+public struct Pool<Element: BitwiseCopyable>: ~Copyable {
+    private let base: UnsafeMutableRawPointer
+    private let elements: UnsafeMutablePointer<Element>
+    private let generations: UnsafeMutablePointer<UInt32>
+    private let occupied: UnsafeMutablePointer<Bool>
+    /// The free list as a stack: `freeStack[freeCount - 1]` is the top.
+    private let freeStack: UnsafeMutablePointer<UInt32>
+    private var freeCount: Int
+
+    /// The number of slots, fixed at creation.
+    public let capacity: Int
+
+    /// The number of occupied slots.
+    public var count: Int { capacity - freeCount }
+
+    /// Creates a pool with `capacity` slots. Slot 0 is the first to be allocated, then slot 1, and so on.
+    /// - Throws: `invalidArgument` unless `capacity` is in 1...4294967295, `outOfMemory` if the memory
+    ///   cannot be obtained.
+    public init(capacity: Int) throws(PoolError) {
+        guard capacity >= 1, UInt64(capacity) <= UInt64(UInt32.max) else { throw .invalidArgument }
+
+        // Layout: elements, then generations (UInt32), occupied flags (Bool), free stack (UInt32).
+        let elementBytes = MemoryLayout<Element>.stride.multipliedReportingOverflow(by: capacity)
+        guard !elementBytes.overflow else { throw .outOfMemory }
+        let generationsOffset = Pool.alignUp(elementBytes.partialValue, to: MemoryLayout<UInt32>.alignment)
+        let occupiedOffset = generationsOffset + 4 * capacity
+        let freeStackOffset = Pool.alignUp(occupiedOffset + capacity, to: MemoryLayout<UInt32>.alignment)
+        let (total, overflow) = freeStackOffset.addingReportingOverflow(4 * capacity)
+        guard !overflow, generationsOffset >= elementBytes.partialValue else { throw .outOfMemory }
+
+        let alignment = max(Block.minimumAlignment, MemoryLayout<Element>.alignment)
+        guard let block = Block.allocate(byteCount: total, alignment: alignment) else {
+            throw .outOfMemory
+        }
+        self.base = block
+        self.capacity = capacity
+        self.elements = block.bindMemory(to: Element.self, capacity: capacity)
+        self.generations = (block + generationsOffset).bindMemory(to: UInt32.self, capacity: capacity)
+        self.occupied = (block + occupiedOffset).bindMemory(to: Bool.self, capacity: capacity)
+        self.freeStack = (block + freeStackOffset).bindMemory(to: UInt32.self, capacity: capacity)
+        self.freeCount = capacity
+
+        generations.initialize(repeating: 0, count: capacity)
+        occupied.initialize(repeating: false, count: capacity)
+        Pool.fillFreeStack(freeStack, capacity: capacity)
+    }
+
+    deinit {
+        Block.release(base)
+    }
+
+    private static func alignUp(_ value: Int, to alignment: Int) -> Int {
+        (value + alignment - 1) & ~(alignment - 1)
+    }
+
+    /// Puts every slot on the free stack with slot 0 on top.
+    private static func fillFreeStack(_ stack: UnsafeMutablePointer<UInt32>, capacity: Int) {
+        for k in 0..<capacity {
+            stack[k] = UInt32(truncatingIfNeeded: capacity - 1 - k)
+        }
+    }
+
+    /// Checks a handle and returns its slot index.
+    private func slot(of handle: PoolHandle) throws(PoolError) -> Int {
+        let i = Int(handle.index)
+        guard i < capacity else { throw .invalidHandle }
+        guard occupied[i], generations[i] == handle.generation else { throw .stale }
+        return i
+    }
+
+    /// Stores `value` in the slot on top of the free list and returns a handle to it.
+    /// - Throws: `full` if every slot is occupied.
+    public mutating func allocate(_ value: Element) throws(PoolError) -> PoolHandle {
+        guard freeCount > 0 else { throw .full }
+        freeCount -= 1
+        let i = Int(freeStack[freeCount])
+        (elements + i).initialize(to: value)
+        occupied[i] = true
+        return PoolHandle(index: UInt32(truncatingIfNeeded: i), generation: generations[i])
+    }
+
+    /// Frees the slot. Its generation is incremented (wrapping), so every handle issued for it becomes stale.
+    /// - Throws: `invalidHandle` if the index is out of range, `stale` if the slot is free or reused.
+    public mutating func free(_ handle: PoolHandle) throws(PoolError) {
+        let i = try slot(of: handle)
+        occupied[i] = false
+        generations[i] &+= 1
+        freeStack[freeCount] = UInt32(truncatingIfNeeded: i)
+        freeCount += 1
+    }
+
+    /// Returns the value of the slot. Does not change state.
+    /// - Throws: `invalidHandle` or `stale`, as for `free`.
+    public func get(_ handle: PoolHandle) throws(PoolError) -> Element {
+        let i = try slot(of: handle)
+        return elements[i]
+    }
+
+    /// Replaces the value of the slot. Does not change the generation.
+    /// - Throws: `invalidHandle` or `stale`, as for `free`.
+    public mutating func set(_ handle: PoolHandle, _ value: Element) throws(PoolError) {
+        let i = try slot(of: handle)
+        elements[i] = value
+    }
+
+    /// Frees every occupied slot, increments its generation (wrapping) and rebuilds the free list in its
+    /// initial order. Every handle issued before is stale afterwards. O(capacity).
+    public mutating func reset() {
+        for i in 0..<capacity where occupied[i] {
+            occupied[i] = false
+            generations[i] &+= 1
+        }
+        Pool.fillFreeStack(freeStack, capacity: capacity)
+        freeCount = capacity
+    }
+
+    /// Test hook: sets a slot's generation so that the wrap rule can be tested without 2^32 operations.
+    /// Internal on purpose, it is not part of the public API.
+    internal mutating func setGenerationForTesting(slot: Int, to generation: UInt32) {
+        generations[slot] = generation
+    }
+}
