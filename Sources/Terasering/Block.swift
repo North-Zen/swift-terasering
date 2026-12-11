@@ -5,6 +5,12 @@ import Darwin
 import Glibc
 #elseif canImport(Musl)
 import Musl
+#elseif canImport(Android)
+import Android
+#elseif canImport(WASILibc)
+import WASILibc
+#else
+#error("Terasering does not support this platform yet: it needs an aligned allocation that reports failure.")
 #endif
 
 /// Obtains and releases the single block an owner holds.

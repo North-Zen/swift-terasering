@@ -47,13 +47,13 @@ public struct Pool<Element: BitwiseCopyable>: ~Copyable {
         guard capacity >= 1, UInt64(capacity) <= UInt64(UInt32.max) else { throw .invalidArgument }
 
         // Layout: elements, then generations (UInt32), occupied flags (Bool), free stack (UInt32).
-        let elementBytes = MemoryLayout<Element>.stride.multipliedReportingOverflow(by: capacity)
-        guard !elementBytes.overflow else { throw .outOfMemory }
-        let generationsOffset = Pool.alignUp(elementBytes.partialValue, to: MemoryLayout<UInt32>.alignment)
-        let occupiedOffset = generationsOffset + 4 * capacity
-        let freeStackOffset = Pool.alignUp(occupiedOffset + capacity, to: MemoryLayout<UInt32>.alignment)
-        let (total, overflow) = freeStackOffset.addingReportingOverflow(4 * capacity)
-        guard !overflow, generationsOffset >= elementBytes.partialValue else { throw .outOfMemory }
+        // Every step is checked, so a request that does not fit in `Int` reports `outOfMemory`
+        // instead of trapping (this matters where `Int` is 32 bits wide).
+        guard let layout = Pool.layout(capacity: capacity) else { throw .outOfMemory }
+        let generationsOffset = layout.generations
+        let occupiedOffset = layout.occupied
+        let freeStackOffset = layout.freeStack
+        let total = layout.total
 
         let alignment = max(Block.minimumAlignment, MemoryLayout<Element>.alignment)
         guard let block = Block.allocate(byteCount: total, alignment: alignment) else {
@@ -76,8 +76,25 @@ public struct Pool<Element: BitwiseCopyable>: ~Copyable {
         Block.release(base)
     }
 
-    private static func alignUp(_ value: Int, to alignment: Int) -> Int {
-        (value + alignment - 1) & ~(alignment - 1)
+    /// Byte offsets of the four regions of the block and its total size, or nil if they do not fit in `Int`.
+    internal static func layout(capacity: Int)
+        -> (generations: Int, occupied: Int, freeStack: Int, total: Int)?
+    {
+        func alignUp(_ value: Int, to alignment: Int) -> Int? {
+            let (padded, overflow) = value.addingReportingOverflow(alignment - 1)
+            return overflow ? nil : padded & ~(alignment - 1)
+        }
+        let (elementBytes, o1) = MemoryLayout<Element>.stride.multipliedReportingOverflow(by: capacity)
+        let (indexBytes, o2) = MemoryLayout<UInt32>.stride.multipliedReportingOverflow(by: capacity)
+        guard !o1, !o2, let generations = alignUp(elementBytes, to: MemoryLayout<UInt32>.alignment) else {
+            return nil
+        }
+        let (occupied, o3) = generations.addingReportingOverflow(indexBytes)
+        let (flagsEnd, o4) = occupied.addingReportingOverflow(capacity)
+        guard !o3, !o4, let freeStack = alignUp(flagsEnd, to: MemoryLayout<UInt32>.alignment) else { return nil }
+        let (total, o5) = freeStack.addingReportingOverflow(indexBytes)
+        guard !o5 else { return nil }
+        return (generations, occupied, freeStack, total)
     }
 
     /// Puts every slot on the free stack with slot 0 on top.
