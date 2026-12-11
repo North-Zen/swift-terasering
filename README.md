@@ -37,7 +37,7 @@ Measured results with toolchain versions and commands are in [docs/RESULTS.md](d
 `./scripts/test.sh` (adds the Testing framework path when only the Command Line Tools are installed).
 The conformance test runs every case in `vectors/`.
 
-Requires Swift 6.2 or newer. Tested on macOS and Linux (aarch64 and x86_64). Usage is in [docs/USAGE.md](docs/USAGE.md),
+Requires Swift 6.0 or newer. Measured: tests, the sanitizer run and the zero reference counting check pass on Linux with Swift 6.0, 6.1, 6.2 and 6.4.3 (aarch64 locally, x86_64 in CI), and tests pass on macOS with Swift 6.2. Usage is in [docs/USAGE.md](docs/USAGE.md),
 changes are in [CHANGELOG.md](CHANGELOG.md), and contributions are described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Installation

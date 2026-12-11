@@ -3,6 +3,12 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
+## Unreleased
+
+### Changed
+- Minimum toolchain lowered from Swift 6.2 to Swift 6.0 (`swift-tools-version: 6.0`). No source changes. Tests, the
+  sanitizer run and the zero reference counting check pass on Linux with Swift 6.0 and 6.1 as well.
+
 ## 0.1.1 (2026-12-11)
 
 No code changes. License change only.
