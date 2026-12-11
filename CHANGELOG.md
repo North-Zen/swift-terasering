@@ -9,6 +9,10 @@ release is tagged. Before 1.0.0 the public API may change in any minor version.
 - Minimum toolchain lowered from Swift 6.2 to Swift 6.0 (`swift-tools-version: 6.0`). No source changes. Tests, the
   sanitizer run and the zero reference counting check pass on Linux with Swift 6.0 and 6.1 as well.
 
+### Added
+- Coverage guided fuzz target (`Fuzz/Fuzz.swift`, `scripts/fuzz-linux.sh`), run in CI for 60 seconds on every push.
+- `docs/STABILITY.md`: the requirements for 1.0.0 and where each one stands.
+
 ## 0.1.1 (2026-12-11)
 
 No code changes. License change only.

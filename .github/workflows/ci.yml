@@ -35,6 +35,10 @@ jobs:
         run: |
           [ -e /src ] || ln -s "$GITHUB_WORKSPACE" /src
           sh scripts/check-zero-arc.sh /src
+      - name: Fuzz run (60 seconds, libFuzzer with AddressSanitizer)
+        run: |
+          [ -e /src ] || ln -s "$GITHUB_WORKSPACE" /src
+          sh scripts/fuzz-linux.sh 60
 
   macos:
     name: macOS

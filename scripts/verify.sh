@@ -2,11 +2,11 @@
 # One command that says whether a change is good to push.
 #
 #   ./scripts/verify.sh            local checks: repository rules, hook tests, build and all tests
-#   ./scripts/verify.sh --linux    the same, plus the Linux checks (AddressSanitizer and the zero reference counting
-#                                  check) in a swift:6.2 container with podman. Needs a running podman machine.
+#   ./scripts/verify.sh --linux    the same, plus the Linux checks (AddressSanitizer, the zero reference counting
+#                                  check, a 60 second fuzz run) in a swift:6.2 container with podman. Needs a running podman machine.
 #
 # Exit 0 means every step that ran passed. Steps that were not run are listed at the end, so a pass never hides a
-# skipped check. The CI workflow runs the Linux checks on every push in any case (x86_64, Swift 6.2 and 6.4.3).
+# skipped check. The CI workflow runs the Linux checks on every push in any case (x86_64, Swift 6.0, 6.1, 6.2 and 6.4.3).
 cd "$(dirname "$0")/.." || exit 1
 LINUX=0; [ "${1:-}" = "--linux" ] && LINUX=1
 fail=0; skipped=""
@@ -31,14 +31,14 @@ if [ $LINUX -eq 1 ]; then
   if ! command -v podman >/dev/null 2>&1 || ! podman info >/dev/null 2>&1; then
     bad "podman is not available or the machine is not running (start it with: podman machine start)"
   else
-    for s in asan-linux check-zero-arc; do
+    for s in asan-linux check-zero-arc fuzz-linux; do
       step "Linux: $s (swift:6.2 container)"
       podman run --rm -v "$PWD":/src:ro docker.io/library/swift:6.2 sh /src/scripts/$s.sh >/tmp/verify-$s.log 2>&1 \
         && ok "$s" || { tail -8 /tmp/verify-$s.log; bad "$s"; }
     done
   fi
 else
-  skipped="Linux checks (AddressSanitizer, zero reference counting). Run with --linux, or rely on CI."
+  skipped="Linux checks (AddressSanitizer, zero reference counting, 60 second fuzz run). Run with --linux, or rely on CI."
 fi
 
 printf '\n'
