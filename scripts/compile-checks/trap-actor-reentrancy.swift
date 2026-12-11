@@ -6,23 +6,28 @@
 // it still compiles. Since the live-span counter, `reset()` must stop the program before the first span reads back.
 import Terasering
 
+// No sleeps: `first` says through `started` that its span is alive, then waits for `gate`.
 actor Encoder {
     var arena = try! Arena(capacity: 64)
-    func first() async throws -> UInt8 {
-        let span = try arena.allocate(UInt8.self, count: 8)
+    func first(started: AsyncStream<Void>.Continuation, gate: AsyncStream<Void>) async throws -> UInt8 {
+        var span = try arena.allocate(UInt8.self, count: 8)
         span[0] = 1
-        try await Task.sleep(for: .milliseconds(100))   // the actor is free here; second() runs
+        started.yield()
+        for await _ in gate { break }          // the actor is free here; second() runs
         return span[0]
     }
     func second() throws {
-        arena.reset()
-        let other = try arena.allocate(UInt8.self, count: 8)
+        arena.reset()                          // must trap: the span in first() is alive
+        var other = try arena.allocate(UInt8.self, count: 8)
         other[0] = 99
     }
 }
 
 let e = Encoder()
-async let a = e.first()
-try await Task.sleep(for: .milliseconds(20))
+let (startedStream, started) = AsyncStream<Void>.makeStream()
+let (gate, open) = AsyncStream<Void>.makeStream()
+async let a = e.first(started: started, gate: gate)
+for await _ in startedStream { break }
 try await e.second()
+open.yield()
 print("first span read back: \(try await a)")

@@ -24,7 +24,7 @@ that can be checked. The author of Terasering wrote the benchmark harness, so re
 | License | Apache License 2.0 | "Source-Available Read-Only License 2.0": you may use the unmodified library as a dependency, including commercially; you may not publish modified versions or use it to build a competing library |
 | Minimum Swift | 6.2 | `swift-tools-version: 6.4` |
 | Structure | one small target, no dependencies, only Swift code | a large library (memory, collections, JSON, files and more) with a target written in another language; the memory types are a few of its parts |
-| Arena allocation result | `MutableSpan` (safe mode) or an offset (unsafe mode) | `UnsafeMutableBufferPointer?` |
+| Arena allocation result | `ArenaSpan` since 0.4.0, `MutableSpan` before (safe mode), or an offset (unsafe mode) | `UnsafeMutableBufferPointer?` |
 | Element types for typed allocation | `FullyInhabited` only (integers, floating point; `Bool`, enums and pointers are rejected because the memory is uninitialized) | any `BitwiseCopyable` type, so an uninitialized `Bool` or enum can be read |
 | Arena used after `reset` | safe mode: a compile error (checked, `scripts/check-safety-compile.sh`) | possible: the result is a raw buffer pointer |
 | Arena failure | typed errors: `invalidArgument`, `outOfMemory`, `full` | `nil` when full; a `precondition` stops the program on a bad alignment |

@@ -19,7 +19,7 @@ private func poolError(_ body: () throws(PoolError) -> Void) -> PoolError? {
         #expect(MemoryLayout<Odd>.size == 9 && MemoryLayout<Odd>.stride == 16 && MemoryLayout<Odd>.alignment == 8)
         let a = try Arena(capacity: 256)
         do {
-            let s = try a.allocate(Odd.self, count: 3)
+            var s = try a.allocate(Odd.self, count: 3)
             #expect(s.count == 3)
             s[2] = Odd(a: 7, b: 9)
             #expect(s[2].a == 7 && s[2].b == 9)
@@ -34,7 +34,7 @@ private func poolError(_ body: () throws(PoolError) -> Void) -> PoolError? {
     @Test func everyStandardConformanceCanBeAllocated() throws {
         let a = try Arena(capacity: 1024)
         func check<T: FullyInhabited & Equatable>(_ type: T.Type, _ value: T) throws {
-            let s = try a.allocate(type, count: 2)
+            var s = try a.allocate(type, count: 2)
             s[1] = value
             #expect(s[1] == value, "\(T.self)")
         }
@@ -50,13 +50,6 @@ private func poolError(_ body: () throws(PoolError) -> Void) -> PoolError? {
         // Int.min * 8 overflows; the count check must come first, so the error is invalidArgument and not full.
         #expect(arenaError { () throws(ArenaError) in _ = try a.allocate(UInt64.self, count: Int.min) } == .invalidArgument)
         #expect(a.used == 0)
-    }
-
-    @Test func deprecatedNamesStillWork() throws {
-        var a = try Arena(capacity: 64)
-        #expect(try a.alloc(size: 4, align: 4) == 0)
-        do { _ = try a.allocateBytes(size: 4, align: 4) }
-        #expect(a.used == 8)
     }
 }
 
@@ -146,15 +139,6 @@ private func poolError(_ body: () throws(PoolError) -> Void) -> PoolError? {
         #expect(poolError { () throws(PoolError) in try p.set(h, to: 2) } == .stale)
         #expect(poolError { () throws(PoolError) in _ = try p.free(h) } == .stale)
         #expect(p.count == 0)
-    }
-
-    @Test func deprecatedNamesStillWork() throws {
-        var p = try Pool<Int>(capacity: 2)
-        let h = try p.allocate(1)
-        try p.set(h, 2)
-        #expect(try p.get(h) == 2)
-        unsafe p.unsafeSet(index: 0, 3)
-        #expect(unsafe p.unsafeGet(index: 0) == 3)
     }
 }
 

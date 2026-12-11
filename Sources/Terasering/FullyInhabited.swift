@@ -23,10 +23,6 @@
 ///     extension SIMD4: @retroactive FullyInhabited where Scalar == Float {}
 public protocol FullyInhabited: BitwiseCopyable {}
 
-/// The name used in 0.2.0.
-@available(*, deprecated, renamed: "FullyInhabited")
-public typealias AnyBitPattern = FullyInhabited
-
 extension Int8: FullyInhabited {}
 extension Int16: FullyInhabited {}
 extension Int32: FullyInhabited {}

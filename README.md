@@ -16,33 +16,47 @@ specification is [SPEC.md](SPEC.md), and the conformance vectors are in [vectors
 It is not a replacement for `Array` or for classes. It is for loops where short-lived memory is requested again and
 again and the optimizer cannot remove the allocation (see "How it compares" below).
 
-- `Arena`: one block and a cursor. Safe mode hands out spans (`allocate(_:count:)`, `allocateBytes(byteCount:alignment:)`); unsafe mode hands out offsets (`allocateOffset(byteCount:alignment:)`). `reset()` rewinds.
+- `Arena`: one block and a cursor. Safe mode hands out `ArenaSpan`s (`allocate(_:count:)`, `allocateBytes(byteCount:alignment:)`); unsafe mode hands out offsets (`allocateOffset(byteCount:alignment:)`). `reset()` rewinds.
 - `Pool<Element>`: fixed capacity, typed handles of `(index, generation)`, LIFO free list, O(1) operations.
 - Both are noncopyable values that own their block and release it exactly once when they end.
 - The library target has no dependencies and does not import Foundation.
 
 ## Two modes
 
-**Safe mode** (the default way to use `Arena`). `arena.allocate(UInt64.self, count: 4)` returns a `MutableSpan` that
-borrows the arena. **Keep the arena in a local variable or pass it as a parameter.** For an arena stored in an actor
-or in a global, safe mode has a known hole (below). Measured by `scripts/check-safety-compile.sh`, the compiler:
+**Safe mode** (the default way to use `Arena`). `arena.allocate(UInt64.self, count: 4)` returns an `ArenaSpan`: a
+noncopyable view of 4 values that borrows the arena, with checked indices. A span cannot be used after `reset()` and
+cannot outlive the arena. Two layers enforce that:
+- **The compiler**, where it can see it (an arena in a local variable, or a parameter whose argument is a local).
+  Measured by
+  `scripts/check-safety-compile.sh`, it rejects `reset()` while a span is alive, rejects returning a span from a
+  function, and rejects keeping a borrowed `MutableSpan` past its `ArenaSpan`.
+- **A run-time check** for an arena stored in an actor or a global (Measured: the `trap-*` checks and the tests
+  `reentrantResetStops` and `reentrantReplacementStops`). The arena's block counts the spans that are alive;
+  `reset()` and the end of the arena's life stop the program (a trap) while the count is not 0. This covers another
+  call that runs during an `await` while a span is alive: the compiler accepts that code, and
+  before 0.4.0 the span then read another allocation's bytes (found 2026-12-11 by using the library in an actor based
+  gateway; [docs/RESULTS.md](docs/RESULTS.md) section 12). The checks `trap-actor-reentrancy` and
+  `trap-global-reentrancy` show that it now stops.
+
+The compiler also:
 - accepts several spans alive at the same time,
-- rejects `reset()` while a span is alive, so a span cannot be used after a reset,
-- rejects returning a span from a function in client code,
 - refuses a span from an arena stored in a class property,
 - rejects element types that have invalid bit patterns (`Bool`, enums, pointers), because the memory is not initialized and safe code can read it: typed allocation takes only `FullyInhabited` types (integers and floating point numbers, and your own types that you conform to it, which is a promise the compiler cannot check),
 - rejects using an `Arena` or a `Pool` after it was moved into a concurrent task (so one cannot be shared), and accepts the move itself,
 - rejects giving a `Pool<Int>` handle to a `Pool<Float>`.
 
-**Known hole (Measured, Swift 6.2.4 and 6.4.3).** With an arena stored in an actor or in a global (`@MainActor
-static`), one call can keep a span across an `await` while another call to the same actor resets the arena and
-allocates again. The compiler accepts it and nothing traps: the first span then reads the second allocation's bytes.
-The checks `known-hole-actor-reentrancy` and `known-hole-global-reentrancy` in `scripts/compile-checks/` reproduce
-it. Found by using the library in a real project (an actor based gateway), after the 0.3.0 audit. Until it is closed:
-use safe mode only with an arena in a local variable or a parameter (no other task can reach it), or take the arena
-out of the actor into a local for the work (`docs/USAGE.md`), or use unsafe mode under your own rules.
+**Known hole in Swift itself (Measured, Swift 6.2.4 and 6.4.3).** An actor (or a global actor) that passes its stored
+`Arena` or `Pool` as an argument to an `async` function, and replaces or destroys it in another call while that
+function waits, makes the function use freed memory. This is not specific to Terasering: the same happens with any
+noncopyable type that owns memory, with no library involved (Measured; docs/RESULTS.md, section 12). Swift checks
+conflicting accesses at run time per task, so the second task does not see the first task's borrow. A library cannot
+count borrows, so it cannot close this (Assessment: Swift has no hook where a borrow starts or ends). **Rule: never pass an arena or a pool that an actor or a global stores to an
+`async` function, and never call an `async` method of your own on it.** Call its methods inside the actor's own synchronous code, or take it out into a local first
+(docs/USAGE.md). `scripts/compile-checks/known-hole-borrowed-*` record the case; they fail once the compiler starts
+refusing it.
 
-Span indices are checked. Cost (Measured, [docs/RESULTS.md](docs/RESULTS.md) section 10): no reference counting
+The run-time checks are `precondition`s: a build with `-Ounchecked` removes them, and with them the protection above
+and the index checks. Span indices are checked. Cost (Measured, [docs/RESULTS.md](docs/RESULTS.md) section 10): no reference counting
 and no allocation in the loops, and more time than unsafe mode: within noise (the safe build was not slower) in a loop that also uses a pool, about 20 %
 (0.82 ns to 0.98 ns per iteration) in a loop that only uses the arena. It is not zero extra work: each access checks
 its index.

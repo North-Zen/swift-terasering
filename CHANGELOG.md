@@ -3,22 +3,44 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
-## Unreleased
+## Unreleased (planned 0.4.0)
 
-### Found
+### Fixed
 
-- Safe mode has a memory safety hole for an arena stored in an actor or in a global variable: one call keeps a span
-  across an `await`, another call to the same actor resets the arena and allocates again, and the first span reads
-  the new allocation's bytes. No `unsafe` in the client, no compiler error, no trap (Measured, Swift 6.2.4 and 6.4.3).
-  Found by using 0.3.0 in an actor based gateway. Making `allocate` `mutating` was tried and does not close it.
-  Reproduced by two new `known-hole-*` compile checks, which run the program and expect the bad result, so they fail
-  once the hole is closed.
+- **Memory safety: an arena stored in an actor or a global.** One call could keep a span across an `await` while
+  another call to the same actor reset the arena and allocated again; the first span then read the other allocation's
+  bytes, with no `unsafe` in the client, no compiler error and no trap (Measured, Swift 6.2.4 and 6.4.3, Terasering
+  0.3.0). Found by using 0.3.0 in an actor based gateway (docs/RESULTS.md, section 12). Root cause: across an
+  `await`, the compiler checks a span's borrow of the arena statically only for a local arena; for actor and global
+  storage the check is at run time and per task, so the second task's `reset()` does not see the first task's span. Fix: the
+  arena's block now counts live spans, and `reset()` and the arena's `deinit` trap while the count is not 0. The
+  checks `trap-actor-reentrancy` and `trap-global-reentrancy` show that the program now stops; tests
+  `reentrantResetStops` and `reentrantReplacementStops` run the same cases.
 
-### Fixed (documentation)
+### Changed (breaking)
 
-- README, USAGE and STABILITY no longer call a static arena safe. Safe mode is documented as safe for an arena in a
-  local variable or a parameter; USAGE shows a verified pattern for an actor (take the arena out into a local and put
-  it back).
+- `allocate(_:count:)` and `allocateBytes(byteCount:alignment:)` return `ArenaSpan<Element>` (noncopyable, with a
+  `deinit` that ends the count) instead of `MutableSpan<Element>`. It has `count`, `isEmpty`, `indices`, a checked
+  subscript whose setter is `mutating` (so no write happens while a borrowed `Span` is alive), and borrowed `span`
+  and `mutableSpan` views. Other `MutableSpan` and `Span` members are reached through those views. A closure cannot
+  capture an `ArenaSpan` of a `var` arena (for example the right side of `&&`): read values into locals first
+  (docs/USAGE.md).
+- Removed, as announced in 0.3.0: `alloc(size:align:)`, `allocateBytes(size:align:)`, `set(_:_:)`,
+  `unsafeGet(index:)`, `unsafeSet(index:_:)`, the `AnyBitPattern` name, and `ScopeGuard`.
+
+### Added
+
+- `Arena.liveSpanCount`: the number of `ArenaSpan`s alive, so that an actor can check before `reset()`.
+
+### Found, not fixable in this library
+
+- An actor that passes its stored `Arena` or `Pool` to an `async` function, and replaces or destroys it in another
+  call during that function's `await`, makes the function use freed memory (AddressSanitizer: heap-use-after-free).
+  The same program with a 10 line noncopyable type and no library behaves the same (Measured, Swift 6.2.4 and 6.4.3,
+  with AddressSanitizer), so the hole is in Swift's
+  checking of borrows across suspension points. Documented as a rule in README and USAGE, and recorded by two
+  `known-hole-borrowed-*` compile checks that fail once the compiler refuses the pattern. Found by an adversarial
+  review on 2026-12-12.
 
 ## 0.3.0 (2026-12-11)
 

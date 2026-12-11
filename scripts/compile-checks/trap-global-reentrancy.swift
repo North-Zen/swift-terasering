@@ -6,21 +6,25 @@ import Terasering
 
 @MainActor enum Shared { static var arena = try! Arena(capacity: 64) }
 
-@MainActor func first() async throws -> UInt8 {
-    let span = try Shared.arena.allocate(UInt8.self, count: 8)
+@MainActor func first(started: AsyncStream<Void>.Continuation, gate: AsyncStream<Void>) async throws -> UInt8 {
+    var span = try Shared.arena.allocate(UInt8.self, count: 8)
     span[0] = 1
-    try await Task.sleep(for: .milliseconds(100))
+    started.yield()
+    for await _ in gate { break }              // the main actor is free here; second() runs
     return span[0]
 }
 @MainActor func second() throws {
-    Shared.arena.reset()
-    let other = try Shared.arena.allocate(UInt8.self, count: 8)
+    Shared.arena.reset()                       // must trap: the span in first() is alive
+    var other = try Shared.arena.allocate(UInt8.self, count: 8)
     other[0] = 99
 }
 @MainActor func main() async throws {
-    async let a = first()
-    try await Task.sleep(for: .milliseconds(20))
+    let (startedStream, started) = AsyncStream<Void>.makeStream()
+    let (gate, open) = AsyncStream<Void>.makeStream()
+    async let a = first(started: started, gate: gate)
+    for await _ in startedStream { break }
     try second()
+    open.yield()
     print("first span read back: \(try await a)")
 }
 try await main()

@@ -6,8 +6,8 @@ import Terasering   // not @testable: this test sees only the public API, as a u
     @Test func documentedFlow() throws {
         var arena = try Arena(capacity: 4096)
         do {
-            let numbers = try arena.allocate(UInt64.self, count: 4)
-            let flags = try arena.allocate(UInt8.self, count: 16)
+            var numbers = try arena.allocate(UInt64.self, count: 4)
+            var flags = try arena.allocate(UInt8.self, count: 16)
             numbers[0] = 42
             flags[15] = 1
             // Read into locals first: a closure (the right side of `&&`, or #expect) cannot capture an ArenaSpan of a

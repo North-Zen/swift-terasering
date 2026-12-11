@@ -7,10 +7,10 @@
 /// There are two ways to use it.
 ///
 /// **Safe mode.** `allocate(_:count:)` and `allocateBytes(byteCount:alignment:)` return an `ArenaSpan` that borrows the
-/// arena. A span cannot be used after `reset` and cannot outlive the arena: for an arena in a local variable or a
-/// parameter the compiler rejects `reset()` while a span is alive; in every other case (an arena stored in an actor
-/// or a global, where another call can run during an `await`) `reset()` and the end of the arena's life trap while
-/// a span is alive. Spans check their indices. Several spans can be alive at the same time. The arena is not
+/// arena. A span cannot be used after `reset` and cannot outlive the arena: for an arena in a local variable the
+/// compiler rejects `reset()` while a span is alive; for an arena stored in an actor or a global, where another call
+/// can run during an `await`, `reset()` and the end of the arena's life trap while a span is alive. See `ArenaSpan`
+/// for the one case that neither covers. Spans check their indices. Several spans can be alive at the same time. The arena is not
 /// `Sendable`: the compiler rejects sharing it between concurrent tasks, and it can still be moved to another task
 /// with `sending`.
 ///
@@ -43,6 +43,10 @@
     @inlinable internal var liveSpans: UnsafeMutablePointer<Int> { unsafe (base + 8).assumingMemoryBound(to: Int.self) }
     @inlinable internal var data: UnsafeMutableRawPointer { unsafe base + 16 }
 
+    /// The number of `ArenaSpan`s from this arena that are alive. `reset()` and the end of the arena's life trap while
+    /// it is not 0; an actor can check it first and wait or refuse instead.
+    @inlinable public var liveSpanCount: Int { unsafe liveSpans.pointee }
+
     /// The number of bytes consumed so far, padding included.
     @inlinable public var used: Int { unsafe cursor.pointee }
 
@@ -55,8 +59,8 @@
         guard !overflow, let block = unsafe Block.allocate(byteCount: total, alignment: Block.minimumAlignment) else {
             throw .outOfMemory
         }
-        unsafe block.storeBytes(of: 0, as: Int.self)
-        unsafe block.storeBytes(of: 0, toByteOffset: 8, as: Int.self)
+        // The header is two Ints: the cursor and the live-span count.
+        unsafe block.bindMemory(to: Int.self, capacity: 2).initialize(repeating: 0, count: 2)
         unsafe self.base = unsafe block
         self.capacity = capacity
     }
@@ -114,12 +118,6 @@
         return unsafe ArenaSpan(self, start: pointer, count: byteCount)
     }
 
-    @available(*, deprecated, renamed: "allocateBytes(byteCount:alignment:)")
-    @_lifetime(borrow self)
-    @inlinable public func allocateBytes(size: Int, align: Int) throws(ArenaError) -> ArenaSpan<UInt8> {
-        try allocateBytes(byteCount: size, alignment: align)
-    }
-
     // MARK: Unsafe mode
 
     /// Reserves `byteCount` bytes whose offset is a multiple of `alignment` and returns that offset (the
@@ -128,11 +126,6 @@
     ///   power of two in 1...16, `full` if the request does not fit. A failed call leaves `used` unchanged.
     @inlinable public mutating func allocateOffset(byteCount: Int, alignment: Int) throws(ArenaError) -> Int {
         try bump(size: byteCount, align: alignment)
-    }
-
-    @available(*, deprecated, renamed: "allocateOffset(byteCount:alignment:)")
-    @inlinable public mutating func alloc(size: Int, align: Int) throws(ArenaError) -> Int {
-        try bump(size: size, align: align)
     }
 
     /// Sets `used` to 0. Every offset returned by `allocateOffset` before is invalid afterwards. The block is kept and its

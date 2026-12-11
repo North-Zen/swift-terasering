@@ -5,15 +5,18 @@
 # The first line says what to expect:  "// expect: compile"  or  "// expect-error: <text in the compiler output>".
 # An "expect-error" check passes only if the build fails AND an error with that text is reported on a line of the
 # snippet that contains the word "rejected", so a snippet that fails for another reason (a typo) does not pass.
-# An "expect: compile" snippet whose second line is "// run-output: <text>" is also run, and its output must contain
-# the text. One whose second line is "// run-traps: <text>" is run, must stop with a non-zero status, and must not
-# print the text (used by the trap-* snippets: cases the compiler cannot see, where the run-time check must stop the
+# An "expect: compile" snippet whose second line is "// run-output: <text>" is also run, must exit with status 0,
+# and its output must contain the text. One whose second line is "// run-traps: <text>" is run, must stop with a trap
+# (status 132 or 133: SIGILL on x86_64, SIGTRAP on arm64, which is what a failed precondition raises), and must not
+# print the text. Each run is limited to 60 seconds where `timeout` exists (used by the trap-* snippets: cases the compiler cannot see, where the run-time check must stop the
 # program before a span reads another allocation's bytes). Works on macOS and Linux.
 # Usage: check-safety-compile.sh [repo-root]
 ROOT=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 WORK=$(mktemp -d)
 FAILED=0
 ESC=$(printf '\033')
+# Runs a built snippet, with a time limit where the system has `timeout` (Linux; macOS has none by default).
+runsnippet() { if command -v timeout >/dev/null 2>&1; then timeout 60 "$1"; else "$1"; fi; }
 swift --version 2>&1 | head -1
 for f in "$ROOT"/scripts/compile-checks/*.swift; do
   name=$(basename "$f" .swift)
@@ -46,12 +49,12 @@ PKG
       run=$(sed -n 2p "$f" | sed -n 's|^// run-output: ||p')
       bad=$(sed -n 2p "$f" | sed -n 's|^// run-traps: ||p')
       if [ -n "$bad" ]; then
-        out=$("$WORK/build-$name/release/Snippet" 2>&1); rs=$?
-        if [ $rs -ne 0 ] && ! printf '%s' "$out" | grep -qF -- "$bad"; then echo "PASS  $name (compiles; run stopped with status $rs)"
-        else echo "FAIL  $name (run should stop before printing: $bad; status $rs; got: $out)"; FAILED=1; fi
+        out=$(runsnippet "$WORK/build-$name/release/Snippet" 2>&1); rs=$?
+        if { [ $rs -eq 132 ] || [ $rs -eq 133 ]; } && ! printf '%s' "$out" | grep -qF -- "$bad"; then echo "PASS  $name (compiles; run trapped with status $rs)"
+        else echo "FAIL  $name (run should trap before printing: $bad; status $rs; got: $out)"; FAILED=1; fi
       elif [ -n "$run" ]; then
-        out=$("$WORK/build-$name/release/Snippet" 2>&1)
-        if printf '%s' "$out" | grep -qF -- "$run"; then echo "PASS  $name (compiles; run printed: $run)"
+        out=$(runsnippet "$WORK/build-$name/release/Snippet" 2>&1); rs=$?
+        if [ $rs -eq 0 ] && printf '%s' "$out" | grep -qF -- "$run"; then echo "PASS  $name (compiles; run printed: $run)"
         else echo "FAIL  $name (run output did not contain: $run; got: $out)"; FAILED=1; fi
       else echo "PASS  $name (compiles)"; fi ;;
     "// expect-error: "*)
