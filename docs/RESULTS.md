@@ -97,9 +97,18 @@ metadata (`memcpy@plt`, value witnesses). No retain, release, allocObject or mal
 
 **Build B** (758 samples): 100.00 % in `hot`. No sample in any allocator, reference counting or runtime symbol.
 
+## 5. Other toolchains and test runs (Measured)
+
+- Build B on `docker.io/library/swift:6.4.3` (Swift 6.4.3, same aarch64 Linux VM): counts identical for 1 and 100000
+  iterations (retain 0, release 3, bridgeRetain 1, bridgeRelease 6, allocObject 1, slowAlloc 0). Hot function 169
+  instruction lines, no branch to a named symbol, no mention of retain, release or alloc. Its `bl` targets are the same
+  kinds as on 6.2.4: error-path witness-table accessors and `swift_willThrowTypedImpl`.
+- All 45 tests pass on Linux (swift:6.2, Swift 6.2.4) in debug and in release (`-c release -Xswiftc -enable-testing`),
+  and on macOS in debug and in release.
+
 ## Not shown
 
-- Only aarch64 Linux and arm64 macOS were examined. x86_64 and Swift 6.4.3 were not tested.
+- Only aarch64 Linux and arm64 macOS were examined. x86_64 was not tested. Swift 6.4.3 was tested for call counts and disassembly only (not timing or perf).
 - The counting shim does not run on macOS, so the dynamic counts exist for Linux only.
 - Debug builds were not examined. Only `-c release`.
 - `@inlinable` makes the bodies of the hot methods part of the module interface for clients (a source-compatibility

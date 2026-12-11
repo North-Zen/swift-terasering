@@ -18,5 +18,6 @@ Tests: `Tests/TeraseringTests/ScopeGuardTests.swift`. Each test records events i
 What this shows (Measured, debug build only): for a noncopyable value with a `deinit`, the closure runs at the end of
 the scope, not right after the last use, and `consume` ends the life at that statement.
 
-Not measured: release builds (`-O`). Whether the optimizer may move the end of life earlier in an optimized build is
-not tested here (Hypothesis: it may not, because a deinit is an observable side effect, but this was not checked).
+Release builds (Measured): the same five tests also pass with `-c release -Xswiftc -enable-testing` on macOS
+(Swift 6.2.3) and on Linux (Swift 6.2.4). So the order in the table above holds under `-O` for these cases. It is
+still only these five cases: other code shapes were not tried.
