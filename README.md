@@ -1,4 +1,10 @@
-# Terasering
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-white.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-dark.png">
+    <img src="docs/assets/logo-dark.png" alt="Terasering: arena and pool allocators" width="420">
+  </picture>
+</h1>
 
 Status: experimental.
 
