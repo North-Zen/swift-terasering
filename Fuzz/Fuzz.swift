@@ -38,21 +38,68 @@ private func fuzzArena(_ r: inout Reader) {
         case 1: size = [0, -3, Int.max, Int.max - 7, Int.min][r.byte() % 5]
         default: break
         }
+        // Three ways in: offsets (unsafe mode), raw spans and typed spans (safe mode). Same model for all.
+        let path = r.byte() % 3
+        var typedStride = 1
+        if path == 2 {
+            // Typed: `size` is the element count, the element type fixes size and alignment.
+            let kind = r.byte() % 5
+            typedStride = [1, 2, 4, 8, 16][kind]
+        }
         var expected: ArenaError? = nil
-        var expectedOffset = -1
-        if size <= 0 || align <= 0 || align > 16 || (align & (align - 1)) != 0 {
+        var expectedStart = -1
+        var expectedEnd = used
+        if path == 2 {
+            let count = size
+            if count <= 0 { expected = .invalidArgument }
+            else if Int128(typedStride) * Int128(count) > Int128(Int.max) { expected = .full }
+            else {
+                var start = used
+                while start % Int128(typedStride) != 0 { start += 1 }
+                let end = start + Int128(typedStride) * Int128(count)
+                if end > Int128(capacity) { expected = .full } else { expectedStart = Int(start); expectedEnd = end }
+            }
+        } else if size <= 0 || align <= 0 || align > 16 || (align & (align - 1)) != 0 {
             expected = .invalidArgument
         } else {
             var start = used
             while start % Int128(align) != 0 { start += 1 }
             let end = start + Int128(size)
-            if end > Int128(capacity) { expected = .full } else { expectedOffset = Int(start); used = end }
+            if end > Int128(capacity) { expected = .full } else { expectedStart = Int(start); expectedEnd = end }
         }
         var got: ArenaError? = nil
-        var offset = -1
-        do { offset = try arena.alloc(size: size, align: align) } catch { got = error }
-        if got != expected { mismatch("arena result size \(size) align \(align) expected \(String(describing: expected)) got \(String(describing: got))") }
-        if expected == nil && offset != expectedOffset { mismatch("arena offset \(offset) expected \(expectedOffset)") }
+        switch path {
+        case 0:
+            var offset = -1
+            do { offset = try arena.alloc(size: size, align: align) } catch { got = error }
+            if got == nil && offset != expectedStart { mismatch("arena offset \(offset) expected \(expectedStart)") }
+        case 1:
+            do {
+                var span = try arena.allocateBytes(size: size, align: align)
+                if span.byteCount != size { mismatch("raw span byteCount \(span.byteCount) expected \(size)") }
+                span.storeBytes(of: 0xAB, toByteOffset: 0, as: UInt8.self)
+                span.storeBytes(of: 0xCD, toByteOffset: size - 1, as: UInt8.self)
+            } catch { got = error }
+        default:
+            // The span is written at both ends so that the sanitizer sees any access outside the block.
+            func typed<T: BitwiseCopyable>(_ type: T.Type, _ fill: T) {
+                do {
+                    var span = try arena.allocate(type, count: size)
+                    if span.count != size { mismatch("typed span count \(span.count) expected \(size)") }
+                    span[0] = fill
+                    span[size - 1] = fill
+                } catch { got = error }
+            }
+            switch typedStride {
+            case 1: typed(UInt8.self, 1)
+            case 2: typed(UInt16.self, 1)
+            case 4: typed(UInt32.self, 1)
+            case 8: typed(UInt64.self, 1)
+            default: typed(SIMD2<UInt64>.self, SIMD2(1, 2))
+            }
+        }
+        if got != expected { mismatch("arena result path \(path) size \(size) align \(align) expected \(String(describing: expected)) got \(String(describing: got))") }
+        if expected == nil { used = expectedEnd }
         if Int128(arena.used) != used { mismatch("arena used \(arena.used) expected \(used)") }
     }
 }

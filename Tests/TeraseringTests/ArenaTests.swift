@@ -34,7 +34,7 @@ private func expectError<T: ~Copyable>(
     @Test func blockStartIsAlignedTo16() throws {
         for _ in 0..<100 {
             let a = try Arena(capacity: 1)
-            #expect(Int(bitPattern: a.pointer(at: 0)) % 16 == 0)
+            #expect(Int(bitPattern: a.unsafePointer(at: 0)) % 16 == 0)
         }
     }
 }
@@ -82,7 +82,7 @@ private func expectError<T: ~Copyable>(
         for align in [1, 2, 4, 8, 16, 1, 16, 2, 8] {
             let off = try a.alloc(size: 3, align: align)
             #expect(off % align == 0)
-            #expect(Int(bitPattern: a.pointer(at: off)) % align == 0)
+            #expect(Int(bitPattern: a.unsafePointer(at: off)) % align == 0)
         }
     }
 
@@ -135,10 +135,10 @@ private func expectError<T: ~Copyable>(
         var a = try Arena(capacity: 64)
         let x = try a.alloc(size: 8, align: 8)
         let y = try a.alloc(size: 8, align: 8)
-        a.pointer(at: x).storeBytes(of: 0x1111_2222_3333_4444 as UInt64, as: UInt64.self)
-        a.pointer(at: y).storeBytes(of: 0x5555_6666_7777_8888 as UInt64, as: UInt64.self)
-        #expect(a.pointer(at: x).load(as: UInt64.self) == 0x1111_2222_3333_4444)
-        #expect(a.pointer(at: y).load(as: UInt64.self) == 0x5555_6666_7777_8888)
+        a.unsafePointer(at: x).storeBytes(of: 0x1111_2222_3333_4444 as UInt64, as: UInt64.self)
+        a.unsafePointer(at: y).storeBytes(of: 0x5555_6666_7777_8888 as UInt64, as: UInt64.self)
+        #expect(a.unsafePointer(at: x).load(as: UInt64.self) == 0x1111_2222_3333_4444)
+        #expect(a.unsafePointer(at: y).load(as: UInt64.self) == 0x5555_6666_7777_8888)
     }
 }
 

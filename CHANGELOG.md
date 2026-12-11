@@ -5,14 +5,26 @@ release is tagged. Before 1.0.0 the public API may change in any minor version.
 
 ## Unreleased
 
-### Changed
-- Minimum toolchain lowered from Swift 6.2 to Swift 6.0 (`swift-tools-version: 6.0`). No source changes. Tests, the
-  sanitizer run and the zero reference counting check pass on Linux with Swift 6.0 and 6.1 as well.
+Breaking changes are allowed before 1.0.0. This version changes the API of `Arena` and the minimum toolchain.
 
 ### Added
-- SPEC.md revision 1 and 17 more conformance vectors (33 cases in total). Decisions only; no operation changed behavior.
-- Coverage guided fuzz target (`Fuzz/Fuzz.swift`, `scripts/fuzz-linux.sh`), run in CI for 60 seconds on every push.
+- Safe mode for `Arena`: `allocate(_:count:)` and `allocateBytes(size:align:)` return `MutableSpan` and
+  `MutableRawSpan` values that borrow the arena. The compiler rejects `reset()` while one is alive, and client code cannot
+  return a span from a function. Checked by `scripts/check-safety-compile.sh`.
+- `Pool.unsafeGet(index:)` and `Pool.unsafeSet(index:_:)` (unchecked access).
+- Coverage guided fuzz target (`Fuzz/Fuzz.swift`, `scripts/fuzz-linux.sh`), run in CI for 60 seconds on every push,
+  including the span paths.
 - `docs/STABILITY.md`: the requirements for 1.0.0 and where each one stands.
+- SPEC.md revision 1 and 17 more conformance vectors (33 cases in total). Decisions only; no operation changed behavior.
+- The zero reference counting check and the timing script now cover both modes.
+
+### Changed
+- **Minimum toolchain is Swift 6.2** (`swift-tools-version: 6.2`), because spans that borrow the arena need lifetime
+  dependencies. Support for Swift 6.0 and 6.1, added earlier in this unreleased series, is dropped again.
+- `Arena.pointer(at:)` is renamed `Arena.unsafePointer(at:)`.
+- The arena cursor now lives in the block (16 bytes of header), so that allocation can go through a shared borrow.
+  Measured: the unsafe `alloc` loop in the harness is about 15 % slower than before (docs/RESULTS.md, section 8).
+- The package enables the experimental `Lifetimes` feature for its own target.
 
 ## 0.1.1 (2026-12-11)
 

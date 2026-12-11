@@ -147,6 +147,21 @@ public struct Pool<Element: BitwiseCopyable>: ~Copyable {
         elements[i] = value
     }
 
+    /// Unsafe mode: the value of the slot at `index`, with no check of occupancy or generation.
+    /// Reading a free slot returns whatever bytes it holds. `index` must be below `capacity`, which is not checked
+    /// beyond a debug assertion.
+    @inlinable public func unsafeGet(index: Int) -> Element {
+        assert(index >= 0 && index < capacity, "index outside the pool")
+        return elements[index]
+    }
+
+    /// Unsafe mode: stores `value` in the slot at `index`, with no check of occupancy or generation.
+    /// Writing a free slot changes bytes that the next `allocate` will overwrite. `index` must be below `capacity`.
+    @inlinable public mutating func unsafeSet(index: Int, _ value: Element) {
+        assert(index >= 0 && index < capacity, "index outside the pool")
+        elements[index] = value
+    }
+
     /// Frees every occupied slot, increments its generation (wrapping) and rebuilds the free list in its
     /// initial order. Every handle issued before is stale afterwards. O(capacity).
     @inlinable public mutating func reset() {

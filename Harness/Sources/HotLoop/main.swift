@@ -11,9 +11,9 @@ func hot(iterations: Int, arena: inout Arena, pool: inout Pool<Int>) -> UInt64 {
             arena.reset()
             let a = try arena.alloc(size: 8, align: 8)
             let b = try arena.alloc(size: 16, align: 16)
-            arena.pointer(at: a).storeBytes(of: UInt64(truncatingIfNeeded: i), as: UInt64.self)
-            arena.pointer(at: b).storeBytes(of: UInt64(truncatingIfNeeded: i &* 3), as: UInt64.self)
-            sum &+= arena.pointer(at: a).load(as: UInt64.self) &+ arena.pointer(at: b).load(as: UInt64.self)
+            arena.unsafePointer(at: a).storeBytes(of: UInt64(truncatingIfNeeded: i), as: UInt64.self)
+            arena.unsafePointer(at: b).storeBytes(of: UInt64(truncatingIfNeeded: i &* 3), as: UInt64.self)
+            sum &+= arena.unsafePointer(at: a).load(as: UInt64.self) &+ arena.unsafePointer(at: b).load(as: UInt64.self)
 
             let h1 = try pool.allocate(i)
             let h2 = try pool.allocate(i &+ 1)
@@ -28,10 +28,43 @@ func hot(iterations: Int, arena: inout Arena, pool: inout Pool<Int>) -> UInt64 {
     return sum
 }
 
+/// The same work through the safe mode: spans that borrow the arena, with checked indices, no offsets and no
+/// raw pointers. Same checksum as `hot`.
+@inline(never)
+func hotSafe(iterations: Int, arena: inout Arena, pool: inout Pool<Int>) -> UInt64 {
+    var sum: UInt64 = 0
+    for i in 0..<iterations {
+        do {
+            arena.reset()
+            do {
+                var a = try arena.allocate(UInt64.self, count: 1)
+                var b = try arena.allocate(SIMD2<UInt64>.self, count: 1)   // 16 bytes, 16 aligned
+                a[0] = UInt64(truncatingIfNeeded: i)
+                b[0] = SIMD2(UInt64(truncatingIfNeeded: i &* 3), 0)
+                sum &+= a[0] &+ b[0][0]
+            }
+
+            let h1 = try pool.allocate(i)
+            let h2 = try pool.allocate(i &+ 1)
+            try pool.set(h1, try pool.get(h2) &+ 1)
+            sum &+= UInt64(truncatingIfNeeded: try pool.get(h1))
+            try pool.free(h1)
+            try pool.free(h2)
+        } catch {
+            sum &+= 1_000_000_007
+        }
+    }
+    return sum
+}
+
+// Usage: HotLoop [iterations] [unsafe|safe]
 var iterations = 1
 if CommandLine.arguments.count > 1, let n = Int(CommandLine.arguments[1]) { iterations = n }
+let safeMode = CommandLine.arguments.count > 2 && CommandLine.arguments[2] == "safe"
 
 var arena = try Arena(capacity: 256)
 var pool = try Pool<Int>(capacity: 16)
-let checksum = hot(iterations: iterations, arena: &arena, pool: &pool)
-print("iterations=\(iterations) checksum=\(checksum) used=\(arena.used) count=\(pool.count)")
+let checksum = safeMode
+    ? hotSafe(iterations: iterations, arena: &arena, pool: &pool)
+    : hot(iterations: iterations, arena: &arena, pool: &pool)
+print("mode=\(safeMode ? "safe" : "unsafe") iterations=\(iterations) checksum=\(checksum) used=\(arena.used) count=\(pool.count)")

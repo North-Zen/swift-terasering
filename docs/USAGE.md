@@ -3,20 +3,40 @@
 ```swift
 import Terasering
 
-// Arena: one block, bump allocation, offsets.
+// Arena, safe mode: spans that borrow the arena.
 var arena = try Arena(capacity: 4096)
+do {
+    var numbers = try arena.allocate(UInt64.self, count: 4)   // a span over 32 bytes
+    var flags = try arena.allocate(UInt8.self, count: 16)     // several spans can be alive at once
+    numbers[0] = 42
+    flags[15] = 1
+}                                                              // the spans end here
+arena.reset()                                                  // does not compile while a span is alive
+
+// Arena, unsafe mode: offsets and raw pointers. Nothing checks them.
 let a = try arena.alloc(size: 8, align: 8)          // offset 0
-arena.pointer(at: a).storeBytes(of: 42 as UInt64, as: UInt64.self)
+arena.unsafePointer(at: a).storeBytes(of: 42 as UInt64, as: UInt64.self)
 let b = try arena.alloc(size: 16, align: 16)        // offset 16
 arena.reset()                                        // every offset above is invalid now
 
-// Pool: fixed capacity, generational handles.
+// Pool: fixed capacity, generational handles. Checked.
 var pool = try Pool<Int>(capacity: 1024)
 let h = try pool.allocate(7)
 try pool.set(h, 8)
 let v = try pool.get(h)                              // 8
 try pool.free(h)
 // pool.get(h) now throws PoolError.stale
+```
+
+## Moving to another task
+
+An `Arena` or a `Pool` has one owner. You can move it to another task, and the compiler rejects any use that would
+share it:
+
+```swift
+func work(_ arena: consuming sending Arena) async { /* ... */ }
+let arena = try Arena(capacity: 4096)
+await work(arena)        // moved; using `arena` after this line does not compile
 ```
 
 ## Ownership
@@ -38,9 +58,9 @@ Operations use typed `throws`. `Arena` throws `ArenaError` (`invalidArgument`, `
 
 - Arena memory is not zeroed or initialized. Pool slots hold only the values you store.
 - Elements are not destroyed. `Pool<Element>` needs `Element: BitwiseCopyable`. Put plain values in an arena.
-- `Arena.pointer(at:)` does not check its argument in release builds. Use only offsets returned by `alloc` since the last `reset`.
-  An offset used after `reset` is not detected.
-- No thread safety. Use one owner, or add your own synchronization.
+- Unsafe mode (`alloc`, `unsafePointer(at:)`, `Pool.unsafeGet`, `Pool.unsafeSet`) does not check its arguments in release builds. An offset used after `reset` is not detected.
+- Safe mode spans must not outlive the code that borrowed them; the compiler enforces that. Client code cannot return a span from a function.
+- No locking. The types are not `Sendable`, so sharing one between concurrent tasks does not compile, but a shared copy made some other way is not protected.
 - A pool handle can name another value only after the 32-bit generation of its slot wraps, after 4294967296 frees of
   that single slot.
 - `Pool.init` is O(capacity) and touches the bookkeeping of every slot. Very large capacities need memory for that.

@@ -13,23 +13,26 @@ repository that anyone can re-run.
 | :-- | :-- | :-- | :-- |
 | 1 | Every case in `vectors/` passes | Met (Measured) | `ConformanceTests` runs all 33 cases (16 arena, 17 pool) on every CI run |
 | 2 | Behavior matches a simple reference model on random input | Met (Measured) | `ModelTests` (fixed seed) and the coverage guided fuzz target `Fuzz/Fuzz.swift` (section "Fuzzing") |
-| 3 | No memory errors or leaks in library code | Met (Measured) | the whole test suite under AddressSanitizer (`scripts/asan-linux.sh`) and the fuzz target (also under AddressSanitizer) |
+| 3 | No memory errors or leaks in library code | Met for the paths that are exercised (Measured) | the whole test suite under AddressSanitizer (`scripts/asan-linux.sh`) and the fuzz target, which now drives offsets, raw spans and typed spans. Misuse of unsafe mode (an offset after `reset`, an offset outside the block) is the caller's error and is not tested |
 | 4 | No reference counting or allocation in the hot path | Met for the harness loop (Measured) | [RESULTS.md](RESULTS.md); `scripts/check-zero-arc.sh` fails if the counts differ between 1 and 100000 iterations |
-| 5 | Builds and passes on the supported toolchains | Partly met | Linux: Swift 6.0, 6.1, 6.2, 6.4.3 (CI, x86_64). macOS: Swift 6.2 only |
+| 5 | Builds and passes on the supported toolchains | Partly met | the minimum is Swift 6.2 (lifetime dependencies). Linux: Swift 6.2 and 6.4.3 (CI x86_64, aarch64 locally). macOS: Swift 6.2 only. Swift 6.0 and 6.1 are not supported |
 | 6 | The open points in the SPEC are decided | Met | points A1 to A8 of the Swift port notes were decided on 2026-12-11 and applied as SPEC.md revision 1 (revision history at the end of SPEC.md); the 17 proposed vectors are merged |
 | 7 | A second, independent implementation agrees with the vectors | Not met | only one implementation exists, so the vectors have not been checked by an independent reader |
 | 8 | Used in a real project for a period of time without API changes | Not met | no consumer has reported use yet |
 | 9 | Review by someone who did not write the code | Not met | no external review has happened |
 | 10 | Supported platform list is final | Not met | Windows is not supported (the library stops with a clear compile error); whether it stays out of scope for 1.0.0 is the owner's decision |
+| 11 | Safe mode keeps its promise: no span use after `reset`, no span returned from a function, no use of an arena or pool after it was moved to a task | Partly met (Measured) | `scripts/check-safety-compile.sh`, 7 snippets, on Swift 6.2 and 6.4.3. Not done: an audit with `-strict-memory-safety` (about 45 unmarked unsafe expressions in the library), and a review of the internal `bindMemory` and `_overrideLifetime` calls by someone else |
+| 12 | The public API does not depend on an experimental compiler feature | Not met | Measured: the package needs `-enable-experimental-feature Lifetimes` to compile on Swift 6.2.4 and 6.4.3. Callers do not need it. The spelling (`@_lifetime`, `_overrideLifetime`) may change, which would be a source change in the library |
 
-Criteria 7 to 10 cannot be met by more testing. They need decisions or time from people.
+Criteria 7 to 10 and 12 cannot be met by more testing. They need decisions or time from people.
 
 ## What the evidence does not cover
 
 - The zero reference counting result (criterion 4) is for the harness loop in `Harness/`, on the compiler versions
   listed in RESULTS.md. It says nothing about other code that calls the library, and a build in which the hot methods
   are not inlined into the caller was measured at about 9 times slower (RESULTS.md, builds A and B).
-- Thread safety is not provided and not tested (README, "What it does not provide"). `Arena` and `Pool` are not declared `Sendable`.
+- There is no locking. `Arena` and `Pool` are not `Sendable`, and the compile checks show that using one again after moving it into a task is rejected. No test runs two threads on one instance, and no sanitizer for data races (ThreadSanitizer) was run. Sharing an instance by some route the compiler does not see (for example through an unsafe pointer the caller made) is not protected.
+- Safe mode costs about 2 % over unsafe mode in one loop, and the in-block cursor made unsafe mode about 15 % slower than before (RESULTS.md, section 8). The "no overhead" wording applies to allocation, reference counting and locking, not to the index checks.
 - The fuzz target compiles the library sources and the fuzz file together in one module, so it does not exercise the
   code across a module boundary. The package tests do.
 - Generations in `Pool` are 32 bit and wrap. A stale handle can name another value only after 4294967296 frees of

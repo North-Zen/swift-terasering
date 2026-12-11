@@ -1,4 +1,4 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
@@ -10,7 +10,10 @@ let package = Package(
     targets: [
         .target(
             name: "Terasering",
-            path: "Sources/Terasering"
+            path: "Sources/Terasering",
+            // Lifetime dependencies (`@_lifetime`) are how the compiler ties a span to the arena it borrows from.
+            // The feature is still experimental in Swift 6.2, see docs/STABILITY.md.
+            swiftSettings: [.enableExperimentalFeature("Lifetimes")]
         ),
         .testTarget(
             name: "TeraseringTests",

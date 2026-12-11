@@ -8,6 +8,9 @@ called through the module boundary. **Build B** (the commit that follows it): th
 stored properties `@usableFromInline`, so the compiler can specialize and inline them into the caller. The ARC
 result is the same for both. Sections below say which build each number belongs to.
 
+Sections 1 to 7 were measured on the build before safe mode was added (commit `4f11fc9` and earlier, cursor kept in the
+arena struct, unsafe offsets only). **Section 8 covers the build that adds safe mode.**
+
 ## Setup
 
 | Item | Value |
@@ -141,11 +144,81 @@ GitHub Actions run 48745621749 (https://github.com/North-Zen/swift-terasering/ac
   `check-zero-arc.sh` reported FAIL (release 100003 vs 4, allocObject 100002 vs 3, and the hot function called
   `swift_allocObject` and `swift_release`). So the check can fail.
 
+## 8. Safe mode (Measured, build with spans)
+
+Build: the commit that adds `Arena.allocate(_:count:)`, `allocateBytes(size:align:)` and the in-block cursor. The harness
+now has two hot functions with the same checksum: `hot` (offsets and raw pointers, unsafe mode) and `hotSafe` (typed
+spans with checked indices). Linux aarch64 in the Podman VM, Swift 6.2.4 and 6.4.3, release build.
+
+**Call counts and disassembly (`scripts/check-zero-arc.sh`, both modes, both toolchains): PASS.**
+
+| Mode | Iterations | retain | release | bridgeRetain | bridgeRelease | allocObject | slowAlloc |
+| :-- | --: | --: | --: | --: | --: | --: | --: |
+| unsafe | 1 and 100000 | 0 | 5 | 2 | 8 | 1 | 0 |
+| safe | 1 and 100000 | 0 | 5 | 2 | 8 | 1 | 0 |
+
+The counts are equal at 1 and at 100000 iterations in each mode, and the checksums are the expected ones. The start-up
+constants are higher than in section 1 (release 5 instead of 3, bridgeRetain 2 instead of 1) because the harness now
+reads a second argument. The hot function has 158 disassembly lines in unsafe mode and 186 in safe mode on both
+toolchains, with no mention of retain, release, allocation or `swift_beginAccess`.
+
+Negative check: a class instance stored in a global from inside the safe loop made the check FAIL (retain 100000 vs 1,
+allocObject 100001 vs 2 between 100000 and 1 iterations, and the hot function called `swift_allocObject` and
+`swift_release`). A first attempt that created a local instance passed, because the compiler placed it on the stack
+(allocObject stayed 1); that was not a real allocation and is not counted as evidence.
+
+**Wall time (`HotLoop 300000000`, 5 runs each, alternating in one container session):**
+
+| Build | Runs (s) | Mean | Per iteration |
+| :-- | :-- | --: | --: |
+| before this change (`4f11fc9`), unsafe | 1.5155, 1.5149, 1.5145, 1.5149, 1.5151 | 1.515 s | about 5.05 ns |
+| this change, unsafe mode | 1.7405, 1.7416, 1.7438, 1.7413, 1.7399 | 1.741 s | about 5.80 ns |
+| this change, safe mode | 1.7843, 1.7777, 1.7756, 1.7777, 1.7764 | 1.778 s | about 5.93 ns |
+
+Ratios: unsafe mode is about 15 % slower than before the change (1.741 vs 1.515); safe mode is about 2 % slower than
+unsafe mode (1.778 vs 1.741). Power state: on battery at 100 %, Low Power Mode on (`pmset -g`: `lowpowermode 1`). The
+absolute times must not be compared with section 3 (AC power, Low Power off). The three builds ran in the same session,
+so the ratios are comparable with each other. Not re-measured on AC power.
+
+Reading (Assessment, not verified by disassembly): the 15 % comes from keeping the cursor in memory, because the
+compiler cannot keep it in a register while the loop stores into arena memory. The 2 % is the cost of the index checks
+and the span bookkeeping. This is one synthetic loop on one machine, not a general speed claim.
+
+**What the compiler accepts and refuses (`scripts/check-safety-compile.sh`, Swift 6.2.4 and 6.4.3 on Linux, Swift 6.2.3
+on macOS): 7 of 7 pass.** Each snippet is built as a separate consumer package without the experimental flag.
+
+| Snippet | Expected | Compiler message matched |
+| :-- | :-- | :-- |
+| two spans alive, then `reset()` after they end | compiles | |
+| `reset()` while a span is alive | refused | `overlapping accesses` |
+| returning a span from a function in client code | refused | `cannot return a ~Escapable result` |
+| arena used again after it was moved into a task | refused | `data race` |
+| pool used again after it was moved into a task | refused | `data race` |
+| arena moved into a task and not used again | compiles | |
+| arena passed as `consuming sending` to an async function | compiles | |
+
+An "expect-error" check passes only when the build fails and the output contains the matched text. Two early snippets of
+mine failed this way (one compiled because moving into a task is allowed, one was refused for another reason), which is
+how the script was shown to discriminate.
+
+**Tests and fuzzing:** 58 tests pass on macOS (Swift 6.2.3), on Linux Swift 6.2.4 and 6.4.3 in debug, and under
+AddressSanitizer (leak detection off, as in section 6). The fuzz target now also drives the raw and typed span paths: 20
+second runs gave 600076 executions (6.2.4) and 586294 (6.4.3) with no crash and no model mismatch. Mutation check
+(30 second runs on scratch copies): a raw span one byte too long, and a typed span one element too long, were both caught
+(exit status 1). A bug in my first version of the fuzz target (an integer conversion that trapped) was found by the
+fuzzer itself and fixed.
+
+**The experimental feature (Measured):** without `-enable-experimental-feature Lifetimes` a method that returns a span
+does not compile (`a method cannot return a ~Escapable result`) on Swift 6.2.4 and on 6.4.3. Consumers do not need the
+flag to call the library (the compile checks build without it).
+
 ## Not shown
 
 - Platforms examined: aarch64 Linux, x86_64 Linux and arm64 macOS. Not examined: Windows (unsupported), Android and WASI (the platform import exists, but nothing was built or run there), 32-bit targets. Swift 6.4.3 was tested for tests, call counts and disassembly, not for timing or perf. Timing and perf were measured on aarch64 only.
 - The counting shim does not run on macOS, so the dynamic counts exist for Linux only.
-- Debug builds were not examined. Only `-c release`.
+- Debug builds were not examined for call counts. Only `-c release`.
+- Safe mode timing was measured on aarch64 Linux only, on battery with Low Power Mode on, not on AC power, and not on x86_64 or macOS. Its x86_64 counts are only in the CI log.
+- Strict memory safety mode (`-strict-memory-safety`) flags about 45 expressions in the library that are not marked `unsafe`. No audit was done.
 - `@inlinable` makes the bodies of the hot methods part of the module interface for clients (a source-compatibility
   commitment). That is a design cost of build B. The library has no stable binary interface requirement yet (Assessment).
 - Non-hot paths (`init`, `ScopeGuard`) do allocate or reference count, by design.

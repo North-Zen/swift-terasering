@@ -1,14 +1,22 @@
 import Testing
 import Terasering   // not @testable: this test sees only the public API, as a user of the package does
 
-/// The same flow as docs/USAGE.md. If this stops compiling or passing, the document is wrong.
+/// The same flow as docs/USAGE.md (safe mode, unsafe mode, pool, ownership; moving to a task is in SafeModeTests). If this stops compiling or passing, the document is wrong.
 @Suite struct UsageExampleTests {
     @Test func documentedFlow() throws {
         var arena = try Arena(capacity: 4096)
+        do {
+            var numbers = try arena.allocate(UInt64.self, count: 4)
+            var flags = try arena.allocate(UInt8.self, count: 16)
+            numbers[0] = 42
+            flags[15] = 1
+            #expect(numbers[0] == 42 && flags[15] == 1)
+        }
+        arena.reset()
         let a = try arena.alloc(size: 8, align: 8)
         #expect(a == 0)
-        arena.pointer(at: a).storeBytes(of: 42 as UInt64, as: UInt64.self)
-        #expect(arena.pointer(at: a).load(as: UInt64.self) == 42)
+        arena.unsafePointer(at: a).storeBytes(of: 42 as UInt64, as: UInt64.self)
+        #expect(arena.unsafePointer(at: a).load(as: UInt64.self) == 42)
         let b = try arena.alloc(size: 16, align: 16)
         #expect(b == 16)
         arena.reset()
