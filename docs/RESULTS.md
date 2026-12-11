@@ -487,10 +487,10 @@ All variants `BENCH VALID` (no allocation per iteration) and all checksums right
   this benchmark as unexplained.
 - The pool did not change (within the run-to-run spread).
 
-**Verification of the fix tree (Measured, 2026-12-12, commit df15aab).** `scripts/verify.sh --linux`: PASS (no
+**Verification of the fix tree (Measured, 2026-12-12, commit df15aab; repeated on be7a65c after the three reviews, with 30 compile checks, same results).** `scripts/verify.sh --linux`: PASS (no
 dashes, hook tests, 77 tests on macOS with Swift 6.2.3, and in a `swift:6.2` container (6.2.4): AddressSanitizer with
-77 tests, zero reference counting check, 28 compile checks, 60 second fuzz run). Swift 6.4.3 container:
-AddressSanitizer with 77 tests, zero reference counting check and 28 compile checks PASS; release tests 73 (the 4 exit
+77 tests, zero reference counting check, 28 compile checks (30 on be7a65c), 60 second fuzz run). Swift 6.4.3
+container: AddressSanitizer with 77 tests, zero reference counting check and 28 compile checks (30) PASS; release tests 73 (the 4 exit
 tests of debug assertions are debug only). Mutants of the two new checks (in `reset()` and in `deinit`): each made its
 signal-based test fail.
 
