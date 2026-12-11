@@ -7,7 +7,7 @@ func run() throws -> Int {
     var arena = try Arena(capacity: 64)
     var total = 0
     do {
-        var numbers = try arena.allocate(UInt64.self, count: 4)
+        let numbers = try arena.allocate(UInt64.self, count: 4)
         numbers[0] = 7
         total = Int(numbers[0])
     }

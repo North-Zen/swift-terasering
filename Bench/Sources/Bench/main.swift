@@ -28,8 +28,8 @@ func scratchTerasering(_ n: Int) -> UInt64 {
     for i in 0..<n {
         arena.reset()
         do {
-            var a = try arena.allocate(UInt64.self, count: 1)
-            var b = try arena.allocate(UInt64.self, count: 2)
+            let a = try arena.allocate(UInt64.self, count: 1)
+            let b = try arena.allocate(UInt64.self, count: 2)
             a[0] = UInt64(truncatingIfNeeded: i)
             b[0] = UInt64(truncatingIfNeeded: i &* 3)
             sum &+= keep(a[0]) &+ keep(b[0])

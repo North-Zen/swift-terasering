@@ -6,7 +6,10 @@
 # An "expect-error" check passes only if the build fails AND an error with that text is reported on a line of the
 # snippet that contains the word "rejected", so a snippet that fails for another reason (a typo) does not pass.
 # An "expect: compile" snippet whose second line is "// run-output: <text>" is also run, and its output must contain
-# the text (used by the known-hole-* snippets, which document what safe mode does NOT protect against). Works on macOS and Linux. Usage: check-safety-compile.sh [repo-root]
+# the text. One whose second line is "// run-traps: <text>" is run, must stop with a non-zero status, and must not
+# print the text (used by the trap-* snippets: cases the compiler cannot see, where the run-time check must stop the
+# program before a span reads another allocation's bytes). Works on macOS and Linux.
+# Usage: check-safety-compile.sh [repo-root]
 ROOT=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 WORK=$(mktemp -d)
 FAILED=0
@@ -41,7 +44,12 @@ PKG
       if [ $status -ne 0 ]; then echo "FAIL  $name (should compile)"; tail -15 "$d/out.log"; FAILED=1; continue; fi
       # A second line "// run-output: <text>" means: run the program, and its output must contain the text.
       run=$(sed -n 2p "$f" | sed -n 's|^// run-output: ||p')
-      if [ -n "$run" ]; then
+      bad=$(sed -n 2p "$f" | sed -n 's|^// run-traps: ||p')
+      if [ -n "$bad" ]; then
+        out=$("$WORK/build-$name/release/Snippet" 2>&1); rs=$?
+        if [ $rs -ne 0 ] && ! printf '%s' "$out" | grep -qF -- "$bad"; then echo "PASS  $name (compiles; run stopped with status $rs)"
+        else echo "FAIL  $name (run should stop before printing: $bad; status $rs; got: $out)"; FAILED=1; fi
+      elif [ -n "$run" ]; then
         out=$("$WORK/build-$name/release/Snippet" 2>&1)
         if printf '%s' "$out" | grep -qF -- "$run"; then echo "PASS  $name (compiles; run printed: $run)"
         else echo "FAIL  $name (run output did not contain: $run; got: $out)"; FAILED=1; fi

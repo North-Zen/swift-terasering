@@ -5,7 +5,7 @@ import Terasering
 @MainActor enum Shared { static var arena = try! Arena(capacity: 64) }
 
 @MainActor func run() throws -> UInt8 {
-    var span = try Shared.arena.allocate(UInt8.self, count: 4)
+    let span = try Shared.arena.allocate(UInt8.self, count: 4)
     span[0] = 7
     return span[0]
 }

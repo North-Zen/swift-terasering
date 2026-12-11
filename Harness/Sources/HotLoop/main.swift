@@ -37,8 +37,8 @@ func hotSafe(iterations: Int, arena: inout Arena, pool: inout Pool<Int>) -> UInt
         do {
             arena.reset()
             do {
-                var a = try arena.allocate(UInt64.self, count: 1)
-                var b = try arena.allocate(UInt64.self, count: 2)   // 16 bytes
+                let a = try arena.allocate(UInt64.self, count: 1)
+                let b = try arena.allocate(UInt64.self, count: 2)   // 16 bytes
                 a[0] = UInt64(truncatingIfNeeded: i)
                 b[0] = UInt64(truncatingIfNeeded: i &* 3)
                 sum &+= a[0] &+ b[0]

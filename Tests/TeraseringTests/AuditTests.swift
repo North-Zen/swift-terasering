@@ -19,7 +19,7 @@ private func poolError(_ body: () throws(PoolError) -> Void) -> PoolError? {
         #expect(MemoryLayout<Odd>.size == 9 && MemoryLayout<Odd>.stride == 16 && MemoryLayout<Odd>.alignment == 8)
         let a = try Arena(capacity: 256)
         do {
-            var s = try a.allocate(Odd.self, count: 3)
+            let s = try a.allocate(Odd.self, count: 3)
             #expect(s.count == 3)
             s[2] = Odd(a: 7, b: 9)
             #expect(s[2].a == 7 && s[2].b == 9)
@@ -34,7 +34,7 @@ private func poolError(_ body: () throws(PoolError) -> Void) -> PoolError? {
     @Test func everyStandardConformanceCanBeAllocated() throws {
         let a = try Arena(capacity: 1024)
         func check<T: FullyInhabited & Equatable>(_ type: T.Type, _ value: T) throws {
-            var s = try a.allocate(type, count: 2)
+            let s = try a.allocate(type, count: 2)
             s[1] = value
             #expect(s[1] == value, "\(T.self)")
         }

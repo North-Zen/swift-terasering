@@ -36,7 +36,8 @@ private actor Holder {
             x[0] = 1
             var m = y.mutableSpan
             m[3] = 4
-            #expect(y[3] == 4 && y.span[3] == 4)
+            let viaSpan = y.span[3]   // read outside #expect: its closure cannot capture a borrowed span
+            #expect(y[3] == 4 && viaSpan == 4)
         }
         #expect(unsafe a.liveSpans.pointee == 0)
         a.reset()

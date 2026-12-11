@@ -13,7 +13,7 @@ private func arenaError(_ body: () throws(ArenaError) -> Void) -> ArenaError? {
 /// Moves an arena to the task that runs this function. `sending` makes the compiler check that nothing else keeps a reference.
 private func sumInOtherTask(_ arena: consuming sending Arena) async -> Int {
     do {
-        var span = try arena.allocate(Int.self, count: 4)
+        let span = try arena.allocate(Int.self, count: 4)
         for i in 0..<4 { span[i] = i + 1 }
         return span[0] + span[1] + span[2] + span[3]
     } catch { return -1 }
@@ -22,7 +22,7 @@ private func sumInOtherTask(_ arena: consuming sending Arena) async -> Int {
 @Suite struct SafeModeTests {
     @Test func typedSpanHoldsValues() throws {
         let a = try Arena(capacity: 64)
-        var s = try a.allocate(UInt32.self, count: 5)
+        let s = try a.allocate(UInt32.self, count: 5)
         #expect(s.count == 5)
         for i in 0..<5 { s[i] = UInt32(i * 10) }
         #expect(s[4] == 40)
@@ -31,9 +31,9 @@ private func sumInOtherTask(_ arena: consuming sending Arena) async -> Int {
 
     @Test func severalSpansAreAliveAtOnce() throws {
         let a = try Arena(capacity: 64)
-        var x = try a.allocate(UInt64.self, count: 2)
-        var y = try a.allocate(UInt8.self, count: 3)
-        var z = try a.allocateBytes(byteCount: 8, alignment: 8)
+        let x = try a.allocate(UInt64.self, count: 2)
+        let y = try a.allocate(UInt8.self, count: 3)
+        let z = try a.allocateBytes(byteCount: 8, alignment: 8)
         x[0] = 11; x[1] = 22
         y[0] = 1; y[1] = 2; y[2] = 3
         z[0] = 99; z[7] = 7
@@ -76,7 +76,7 @@ private func sumInOtherTask(_ arena: consuming sending Arena) async -> Int {
     @Test func resetAfterSpansEndReusesTheBlock() throws {
         var a = try Arena(capacity: 16)
         do {
-            var s = try a.allocate(UInt64.self, count: 2)
+            let s = try a.allocate(UInt64.self, count: 2)
             s[0] = 1; s[1] = 2
             #expect(a.used == 16)
         }
