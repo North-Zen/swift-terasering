@@ -17,6 +17,8 @@ Breaking changes are allowed before 1.0.0. This version changes the API of `Aren
 - `docs/STABILITY.md`: the requirements for 1.0.0 and where each one stands.
 - SPEC.md revision 1 and 17 more conformance vectors (33 cases in total). Decisions only; no operation changed behavior.
 - The zero reference counting check and the timing script now cover both modes.
+- Baseline benchmark against `UnsafeMutablePointer`, `Array`, class instances and a hand-written free list (`Bench/`, `scripts/bench-linux.sh`, `tools/malloc-count/`), with a validity check that every baseline really allocates.
+- Strict memory safety: the library target is built with `.strictMemorySafety()` and has no warnings; `Arena` and `Pool` are `@safe`, and `unsafePointer(at:)`, `Pool.unsafeGet` and `Pool.unsafeSet` are `@unsafe`. Three more compile checks cover this.
 
 ### Changed
 - **Minimum toolchain is Swift 6.2** (`swift-tools-version: 6.2`), because spans that borrow the arena need lifetime
@@ -25,6 +27,7 @@ Breaking changes are allowed before 1.0.0. This version changes the API of `Aren
 - The arena cursor now lives in the block (16 bytes of header), so that allocation can go through a shared borrow.
   Measured: the unsafe `alloc` loop in the harness is about 15 % slower than before (docs/RESULTS.md, section 8).
 - The package enables the experimental `Lifetimes` feature for its own target.
+- `allocateBytes` returns `MutableSpan<UInt8>`, not `MutableRawSpan`, because reading a `MutableRawSpan` from a borrowed arena crashed the Swift 6.2.4 optimizer on Linux.
 
 ## 0.1.1 (2026-12-11)
 

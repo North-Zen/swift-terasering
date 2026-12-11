@@ -13,7 +13,7 @@ let package = Package(
             path: "Sources/Terasering",
             // Lifetime dependencies (`@_lifetime`) are how the compiler ties a span to the arena it borrows from.
             // The feature is still experimental in Swift 6.2, see docs/STABILITY.md.
-            swiftSettings: [.enableExperimentalFeature("Lifetimes")]
+            swiftSettings: [.enableExperimentalFeature("Lifetimes"), .strictMemorySafety()]
         ),
         .testTarget(
             name: "TeraseringTests",

@@ -15,6 +15,10 @@ for f in "$ROOT"/scripts/compile-checks/*.swift; do
   d="$WORK/$name"
   mkdir -p "$d/Sources/Snippet"
   cp "$f" "$d/Sources/Snippet/main.swift"
+  # A snippet whose second line is "// strict-memory-safety" is built the way a user of strict memory safety builds,
+  # with warnings as errors, so that an unacknowledged unsafe call fails the build.
+  SETTINGS=""
+  if sed -n 2p "$f" | grep -q '^// strict-memory-safety'; then SETTINGS=', swiftSettings: [.strictMemorySafety(), .treatAllWarnings(as: .error)]'; fi
   cat > "$d/Package.swift" <<PKG
 // swift-tools-version: 6.2
 import PackageDescription
@@ -22,7 +26,7 @@ let package = Package(
     name: "Snippet",
     platforms: [.macOS(.v15)],
     dependencies: [.package(name: "swift-terasering", path: "$ROOT")],
-    targets: [.executableTarget(name: "Snippet", dependencies: [.product(name: "Terasering", package: "swift-terasering")], path: "Sources/Snippet")],
+    targets: [.executableTarget(name: "Snippet", dependencies: [.product(name: "Terasering", package: "swift-terasering")], path: "Sources/Snippet"$SETTINGS)],
     swiftLanguageModes: [.v6]
 )
 PKG

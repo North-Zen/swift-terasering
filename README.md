@@ -8,9 +8,13 @@
 
 Status: experimental.
 
-Terasering is a small library of two allocators for hot paths: a bump arena and a typed pool with
+Terasering is a small library for hot paths that need allocation without reference counting, with typed errors and
+release at a known point, and with evidence you can re-run. It has two allocators: a bump arena and a typed pool with
 generational handles. This repository is the Swift implementation. The language-neutral
 specification is [SPEC.md](SPEC.md), and the conformance vectors are in [vectors/](vectors/).
+
+It is not a replacement for `Array` or for classes. It is for loops where short-lived memory is requested again and
+again and the optimizer cannot remove the allocation (see "How it compares" below).
 
 - `Arena`: one block and a cursor. Safe mode hands out spans (`allocate(_:count:)`, `allocateBytes(size:align:)`); unsafe mode hands out offsets (`alloc(size:align:)`). `reset()` rewinds.
 - `Pool<Element>`: fixed capacity, handles of `(index, generation)`, LIFO free list, O(1) operations.
@@ -26,9 +30,14 @@ borrows the arena. Measured by `scripts/check-safety-compile.sh`, the compiler:
 - rejects returning a span from a function in client code,
 - rejects using an `Arena` or a `Pool` after it was moved into a concurrent task (so one cannot be shared), and accepts the move itself.
 
-Span indices are checked. Cost (Measured, one loop, [docs/RESULTS.md](docs/RESULTS.md), section 8): no reference
-counting and no allocation in the loop, and about 2 % more time than unsafe mode there. It is not zero extra work: each
-access checks its index.
+Span indices are checked. Cost (Measured, [docs/RESULTS.md](docs/RESULTS.md) sections 8 and 9): no reference counting
+and no allocation in the loops, and more time than unsafe mode: about 2 % in a loop that also uses a pool, about 34 %
+(0.82 ns to 1.10 ns per iteration) in a loop that only uses the arena. It is not zero extra work: each access checks
+its index.
+
+The library compiles without warnings under the compiler's strict memory safety mode, and its unsafe functions are
+marked `@unsafe`. Measured by `scripts/check-safety-compile.sh`: code built with strict memory safety uses safe mode
+without any `unsafe` marker, and is refused when it calls an unsafe function without one.
 
 **Unsafe mode.** `alloc(size:align:)` returns an offset and `unsafePointer(at:)` turns it into an address. Nothing
 checks them. An offset used after `reset`, or outside the block, is the caller's error. `Pool.unsafeGet(index:)` and
@@ -36,6 +45,31 @@ checks them. An offset used after `reset`, or outside the block, is the caller's
 
 `Pool` has one mode: its checked API returns values, never pointers, so a stale or invalid handle is an error, not a
 memory access.
+
+## How it compares
+
+Measured on one machine ([docs/RESULTS.md](docs/RESULTS.md), section 9): the same loop done five ways, each checked
+to really allocate on every iteration (except where noted).
+
+| Work per iteration | Time per iteration |
+| :-- | --: |
+| two scratch buffers from an `Arena`, unsafe mode | 0.82 ns |
+| two scratch buffers from an `Arena`, safe mode | 1.10 ns |
+| two buffers from `UnsafeMutablePointer.allocate` and `deallocate` | 21.9 ns |
+| two small `Array` values | 71.2 ns |
+| two class instances that outlive the iteration | 133.6 ns |
+| two values in a `Pool`, with generation checks | 2.58 ns |
+| two values in a hand-written array with a free stack, unchecked | 3.11 ns |
+| two class instances that outlive the iteration (second loop) | 133.3 ns |
+
+Class instances that do not leave the loop were removed completely by the optimizer (0.02 ns, no allocation at all). If
+your allocations can be optimized away like that, you do not need this library. These numbers come from small
+synthetic loops on one virtual machine, on battery power; they are not a general speed claim.
+
+Other packages exist. A web search on 2026-12-11 found, among others, `core-swift` (a bump arena and a pool allocator)
+and `swift-memory-allocation` (an arena and a fixed size pool), and the Swift syntax library has its own internal bump
+allocator. They were not compared and their source was not read. The same search found no arena or pool in the
+standard library or in `swift-collections`, which is not proof that there is none.
 
 ## What it does not provide
 

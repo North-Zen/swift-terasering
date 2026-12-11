@@ -25,7 +25,7 @@ public struct PoolHandle: Hashable, Sendable {
 /// What this type does not provide: zeroing or initialization of element memory beyond the values you
 /// store, destruction of elements (`Element` must be `BitwiseCopyable`, plain bytes with no references),
 /// and thread safety.
-public struct Pool<Element: BitwiseCopyable>: ~Copyable {
+@safe public struct Pool<Element: BitwiseCopyable>: ~Copyable {
     @usableFromInline internal let base: UnsafeMutableRawPointer
     @usableFromInline internal let elements: UnsafeMutablePointer<Element>
     @usableFromInline internal let generations: UnsafeMutablePointer<UInt32>
@@ -56,24 +56,24 @@ public struct Pool<Element: BitwiseCopyable>: ~Copyable {
         let total = layout.total
 
         let alignment = max(Block.minimumAlignment, MemoryLayout<Element>.alignment)
-        guard let block = Block.allocate(byteCount: total, alignment: alignment) else {
+        guard let block = unsafe Block.allocate(byteCount: total, alignment: alignment) else {
             throw .outOfMemory
         }
-        self.base = block
+        unsafe self.base = unsafe block
         self.capacity = capacity
-        self.elements = block.bindMemory(to: Element.self, capacity: capacity)
-        self.generations = (block + generationsOffset).bindMemory(to: UInt32.self, capacity: capacity)
-        self.occupied = (block + occupiedOffset).bindMemory(to: Bool.self, capacity: capacity)
-        self.freeStack = (block + freeStackOffset).bindMemory(to: UInt32.self, capacity: capacity)
+        unsafe self.elements = unsafe block.bindMemory(to: Element.self, capacity: capacity)
+        unsafe self.generations = unsafe (block + generationsOffset).bindMemory(to: UInt32.self, capacity: capacity)
+        unsafe self.occupied = unsafe (block + occupiedOffset).bindMemory(to: Bool.self, capacity: capacity)
+        unsafe self.freeStack = unsafe (block + freeStackOffset).bindMemory(to: UInt32.self, capacity: capacity)
         self.freeCount = capacity
 
-        generations.initialize(repeating: 0, count: capacity)
-        occupied.initialize(repeating: false, count: capacity)
-        Pool.fillFreeStack(freeStack, capacity: capacity)
+        unsafe generations.initialize(repeating: 0, count: capacity)
+        unsafe occupied.initialize(repeating: false, count: capacity)
+        unsafe Pool.fillFreeStack(freeStack, capacity: capacity)
     }
 
     deinit {
-        Block.release(base)
+        unsafe Block.release(base)
     }
 
     /// Byte offsets of the four regions of the block and its total size, or nil if they do not fit in `Int`.
@@ -100,7 +100,7 @@ public struct Pool<Element: BitwiseCopyable>: ~Copyable {
     /// Puts every slot on the free stack with slot 0 on top.
     @usableFromInline internal static func fillFreeStack(_ stack: UnsafeMutablePointer<UInt32>, capacity: Int) {
         for k in 0..<capacity {
-            stack[k] = UInt32(truncatingIfNeeded: capacity - 1 - k)
+            unsafe stack[k] = UInt32(truncatingIfNeeded: capacity - 1 - k)
         }
     }
 
@@ -108,7 +108,7 @@ public struct Pool<Element: BitwiseCopyable>: ~Copyable {
     @inlinable internal func slot(of handle: PoolHandle) throws(PoolError) -> Int {
         let i = Int(handle.index)
         guard i < capacity else { throw .invalidHandle }
-        guard occupied[i], generations[i] == handle.generation else { throw .stale }
+        guard unsafe occupied[i], unsafe generations[i] == handle.generation else { throw .stale }
         return i
     }
 
@@ -117,19 +117,19 @@ public struct Pool<Element: BitwiseCopyable>: ~Copyable {
     @inlinable public mutating func allocate(_ value: Element) throws(PoolError) -> PoolHandle {
         guard freeCount > 0 else { throw .full }
         freeCount -= 1
-        let i = Int(freeStack[freeCount])
-        (elements + i).initialize(to: value)
-        occupied[i] = true
-        return PoolHandle(index: UInt32(truncatingIfNeeded: i), generation: generations[i])
+        let i = unsafe Int(freeStack[freeCount])
+        unsafe (elements + i).initialize(to: value)
+        unsafe occupied[i] = true
+        return unsafe PoolHandle(index: UInt32(truncatingIfNeeded: i), generation: generations[i])
     }
 
     /// Frees the slot. Its generation is incremented (wrapping), so every handle issued for it becomes stale.
     /// - Throws: `invalidHandle` if the index is out of range, `stale` if the slot is free or reused.
     @inlinable public mutating func free(_ handle: PoolHandle) throws(PoolError) {
         let i = try slot(of: handle)
-        occupied[i] = false
-        generations[i] &+= 1
-        freeStack[freeCount] = UInt32(truncatingIfNeeded: i)
+        unsafe occupied[i] = false
+        unsafe generations[i] &+= 1
+        unsafe freeStack[freeCount] = UInt32(truncatingIfNeeded: i)
         freeCount += 1
     }
 
@@ -137,45 +137,45 @@ public struct Pool<Element: BitwiseCopyable>: ~Copyable {
     /// - Throws: `invalidHandle` or `stale`, as for `free`.
     @inlinable public func get(_ handle: PoolHandle) throws(PoolError) -> Element {
         let i = try slot(of: handle)
-        return elements[i]
+        return unsafe elements[i]
     }
 
     /// Replaces the value of the slot. Does not change the generation.
     /// - Throws: `invalidHandle` or `stale`, as for `free`.
     @inlinable public mutating func set(_ handle: PoolHandle, _ value: Element) throws(PoolError) {
         let i = try slot(of: handle)
-        elements[i] = value
+        unsafe elements[i] = value
     }
 
     /// Unsafe mode: the value of the slot at `index`, with no check of occupancy or generation.
     /// Reading a free slot returns whatever bytes it holds. `index` must be below `capacity`, which is not checked
     /// beyond a debug assertion.
-    @inlinable public func unsafeGet(index: Int) -> Element {
+    @unsafe @inlinable public func unsafeGet(index: Int) -> Element {
         assert(index >= 0 && index < capacity, "index outside the pool")
-        return elements[index]
+        return unsafe elements[index]
     }
 
     /// Unsafe mode: stores `value` in the slot at `index`, with no check of occupancy or generation.
     /// Writing a free slot changes bytes that the next `allocate` will overwrite. `index` must be below `capacity`.
-    @inlinable public mutating func unsafeSet(index: Int, _ value: Element) {
+    @unsafe @inlinable public mutating func unsafeSet(index: Int, _ value: Element) {
         assert(index >= 0 && index < capacity, "index outside the pool")
-        elements[index] = value
+        unsafe elements[index] = value
     }
 
     /// Frees every occupied slot, increments its generation (wrapping) and rebuilds the free list in its
     /// initial order. Every handle issued before is stale afterwards. O(capacity).
     @inlinable public mutating func reset() {
-        for i in 0..<capacity where occupied[i] {
-            occupied[i] = false
-            generations[i] &+= 1
+        for i in 0..<capacity where unsafe occupied[i] {
+            unsafe occupied[i] = false
+            unsafe generations[i] &+= 1
         }
-        Pool.fillFreeStack(freeStack, capacity: capacity)
+        unsafe Pool.fillFreeStack(freeStack, capacity: capacity)
         freeCount = capacity
     }
 
     /// Test hook: sets a slot's generation so that the wrap rule can be tested without 2^32 operations.
     /// Internal on purpose, it is not part of the public API.
     internal mutating func setGenerationForTesting(slot: Int, to generation: UInt32) {
-        generations[slot] = generation
+        unsafe generations[slot] = generation
     }
 }

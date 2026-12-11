@@ -18,7 +18,7 @@
 ///
 /// Both modes use the same cursor, so they can be mixed. Memory is not zeroed and not initialized, and elements
 /// are not destroyed: only trivial values belong in an arena.
-public struct Arena: ~Copyable {
+@safe public struct Arena: ~Copyable {
     /// The block: 16 bytes of header (the cursor) followed by `capacity` bytes of data. The block start is
     /// aligned to 16, so the data start is too.
     @usableFromInline internal let base: UnsafeMutableRawPointer
@@ -27,11 +27,11 @@ public struct Arena: ~Copyable {
 
     /// The cursor lives in the block, so that allocation can go through a shared borrow of the arena. That is what
     /// lets several spans be alive at once while `reset` stays exclusive.
-    @inlinable internal var cursor: UnsafeMutablePointer<Int> { base.assumingMemoryBound(to: Int.self) }
-    @inlinable internal var data: UnsafeMutableRawPointer { base + 16 }
+    @inlinable internal var cursor: UnsafeMutablePointer<Int> { unsafe base.assumingMemoryBound(to: Int.self) }
+    @inlinable internal var data: UnsafeMutableRawPointer { unsafe base + 16 }
 
     /// The number of bytes consumed so far, padding included.
-    @inlinable public var used: Int { cursor.pointee }
+    @inlinable public var used: Int { unsafe cursor.pointee }
 
     /// Creates an arena with a block of `capacity` bytes, aligned to at least 16.
     /// - Throws: `invalidArgument` if `capacity` is not greater than 0, `outOfMemory` if the block
@@ -39,16 +39,16 @@ public struct Arena: ~Copyable {
     public init(capacity: Int) throws(ArenaError) {
         guard capacity > 0 else { throw .invalidArgument }
         let (total, overflow) = capacity.addingReportingOverflow(16)
-        guard !overflow, let block = Block.allocate(byteCount: total, alignment: Block.minimumAlignment) else {
+        guard !overflow, let block = unsafe Block.allocate(byteCount: total, alignment: Block.minimumAlignment) else {
             throw .outOfMemory
         }
-        block.storeBytes(of: 0, as: Int.self)
-        self.base = block
+        unsafe block.storeBytes(of: 0, as: Int.self)
+        unsafe self.base = unsafe block
         self.capacity = capacity
     }
 
     deinit {
-        Block.release(base)
+        unsafe Block.release(base)
     }
 
     /// Reserves `size` bytes at an offset that is a multiple of `align`, and returns the offset.
@@ -58,12 +58,12 @@ public struct Arena: ~Copyable {
             throw .invalidArgument
         }
         let mask = align - 1
-        let (padded, paddedOverflow) = cursor.pointee.addingReportingOverflow(mask)
+        let (padded, paddedOverflow) = unsafe cursor.pointee.addingReportingOverflow(mask)
         guard !paddedOverflow else { throw .full }
         let start = padded & ~mask
         let (end, endOverflow) = start.addingReportingOverflow(size)
         guard !endOverflow, end <= capacity else { throw .full }
-        cursor.pointee = end
+        unsafe cursor.pointee = end
         return start
     }
 
@@ -78,8 +78,8 @@ public struct Arena: ~Copyable {
         let (size, overflow) = MemoryLayout<T>.stride.multipliedReportingOverflow(by: count)
         guard !overflow else { throw .full }
         let start = try bump(size: size, align: MemoryLayout<T>.alignment)
-        let pointer = (data + start).bindMemory(to: T.self, capacity: count)
-        return _overrideLifetime(MutableSpan(_unsafeStart: pointer, count: count), borrowing: self)
+        let pointer = unsafe (data + start).bindMemory(to: T.self, capacity: count)
+        return unsafe _overrideLifetime(MutableSpan(_unsafeStart: pointer, count: count), borrowing: self)
     }
 
     /// Reserves `size` bytes at a multiple of `align` and returns a span of bytes over them. The memory is not
@@ -91,8 +91,8 @@ public struct Arena: ~Copyable {
     @_lifetime(borrow self)
     @inlinable public func allocateBytes(size: Int, align: Int) throws(ArenaError) -> MutableSpan<UInt8> {
         let start = try bump(size: size, align: align)
-        let pointer = (data + start).bindMemory(to: UInt8.self, capacity: size)
-        return _overrideLifetime(MutableSpan(_unsafeStart: pointer, count: size), borrowing: self)
+        let pointer = unsafe (data + start).bindMemory(to: UInt8.self, capacity: size)
+        return unsafe _overrideLifetime(MutableSpan(_unsafeStart: pointer, count: size), borrowing: self)
     }
 
     // MARK: Unsafe mode
@@ -108,14 +108,14 @@ public struct Arena: ~Copyable {
     /// Sets `used` to 0. Every offset returned by `alloc` before is invalid afterwards. The block is kept and its
     /// contents are unspecified. Needs exclusive access, so it cannot run while a span is alive.
     @inlinable public mutating func reset() {
-        cursor.pointee = 0
+        unsafe cursor.pointee = 0
     }
 
     /// The address of the byte at `offset`, for an offset returned by `alloc` since the last `reset`.
     /// Unsafe: the offset is not checked beyond a debug assertion, and the address is valid only while the arena
     /// is alive and not reset.
-    @inlinable public func unsafePointer(at offset: Int) -> UnsafeMutableRawPointer {
+    @unsafe @inlinable public func unsafePointer(at offset: Int) -> UnsafeMutableRawPointer {
         assert(offset >= 0 && offset < capacity, "offset outside the block")
-        return data + offset
+        return unsafe data + offset
     }
 }

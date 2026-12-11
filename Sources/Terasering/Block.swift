@@ -25,11 +25,11 @@ enum Block {
     /// `alignment` must be a power of two and a multiple of the pointer size.
     static func allocate(byteCount: Int, alignment: Int) -> UnsafeMutableRawPointer? {
         var block: UnsafeMutableRawPointer? = nil
-        guard posix_memalign(&block, alignment, byteCount) == 0 else { return nil }
-        return block
+        guard unsafe posix_memalign(&block, alignment, byteCount) == 0 else { return nil }
+        return unsafe block
     }
 
     static func release(_ block: UnsafeMutableRawPointer) {
-        free(block)
+        unsafe free(block)
     }
 }

@@ -185,7 +185,7 @@ compiler cannot keep it in a register while the loop stores into arena memory. T
 and the span bookkeeping. This is one synthetic loop on one machine, not a general speed claim.
 
 **What the compiler accepts and refuses (`scripts/check-safety-compile.sh`, Swift 6.2.4 and 6.4.3 on Linux, Swift 6.2.3
-on macOS): 7 of 7 pass.** Each snippet is built as a separate consumer package without the experimental flag.
+on macOS): 11 of 11 pass.** (The first seven are in the table. The last four are in the rows below it.) Each snippet is built as a separate consumer package without the experimental flag.
 
 | Snippet | Expected | Compiler message matched |
 | :-- | :-- | :-- |
@@ -196,6 +196,10 @@ on macOS): 7 of 7 pass.** Each snippet is built as a separate consumer package w
 | pool used again after it was moved into a task | refused | `data race` |
 | arena moved into a task and not used again | compiles | |
 | arena passed as `consuming sending` to an async function | compiles | |
+| reading a span of bytes in a release build | compiles | |
+| safe mode in code built with strict memory safety and warnings as errors | compiles | |
+| `unsafePointer(at:)` called without `unsafe` in such code | refused | `not marked with 'unsafe'` |
+| `unsafePointer(at:)` and `Pool.unsafeSet` called with `unsafe` | compiles | |
 
 An "expect-error" check passes only when the build fails and the output contains the matched text. Two early snippets of
 mine failed this way (one compiled because moving into a task is allowed, one was refused for another reason), which is
@@ -221,13 +225,66 @@ had not included that build mode.
 does not compile (`a method cannot return a ~Escapable result`) on Swift 6.2.4 and on 6.4.3. Consumers do not need the
 flag to call the library (the compile checks build without it).
 
+## 9. Baseline comparison (Measured)
+
+`scripts/bench-linux.sh` builds `Bench/` (a separate package) and runs the same work with Terasering and with the usual
+alternatives. Linux aarch64 in the Podman VM, Swift 6.2.4, release build, 100000000 iterations, 3 runs per variant,
+interleaved. Power state: battery at 100 %, Low Power Mode off (`pmset -g`: `lowpowermode 0`). Indicative only: shared
+VM, no CPU pinning.
+
+**Validity gate.** A baseline that does not allocate on every iteration is not a baseline. The script runs each variant
+with a `malloc` counting shim (`tools/malloc-count/malloc-count.c`, LD_PRELOAD, counts the process and the libraries it
+loads) at 1 and at 100000 iterations. Baselines must show at least one more `malloc` per iteration; Terasering and the
+hand-written array must show no growth (a difference below 100 is start-up noise: the shim counted 101 and 105 calls
+for the safe arena loop at 1 and 100000 iterations). Every variant also prints a checksum that must equal the formula.
+The final run printed `BENCH VALID`.
+
+Two earlier versions of this benchmark were wrong, and that is why the gate exists. First, class instances that did not
+escape the loop were removed by the optimizer (0.002 s for 100000000 iterations; zero `malloc` growth). Second, the
+`allocObject` and `slowAlloc` counts of the older arc shim did not see `Array` allocation, which happens inside the
+runtime library. Escaping objects and the `malloc` shim fix both.
+
+| Variant | What it does per iteration | malloc calls at 1 / 100000 iterations | Mean time | Per iteration |
+| :-- | :-- | :-- | --: | --: |
+| `scratch-terasering-unsafe` | 2 buffers from an `Arena` (offsets), write, read, reset | 104 / 104 | 0.0824 s | 0.82 ns |
+| `scratch-terasering-safe` | the same with checked spans | 101 / 105 | 0.1105 s | 1.10 ns |
+| `scratch-malloc` | 2 buffers from `UnsafeMutablePointer.allocate`, `deallocate` | 101 / 200103 | 2.1850 s | 21.85 ns |
+| `scratch-array` | 2 small `[UInt64]` values | 102 / 200100 | 7.1207 s | 71.21 ns |
+| `scratch-class-escaping` | 2 class instances stored in a global, so they outlive the iteration | 103 / 200105 | 13.3569 s | 133.57 ns |
+| `scratch-class-nonescaping` | 2 class instances that do not leave the iteration | 103 / 103 | 0.0021 s | 0.02 ns (optimized away, not a baseline) |
+| `handles-terasering-pool` | 2 values in a `Pool` (checked handles), set, get, free both | 104 / 108 | 0.2584 s | 2.58 ns |
+| `handles-hand-written-array` | 2 values in arrays with a free stack, no generations, no handle checks | 105 / 105 | 0.3107 s | 3.11 ns |
+| `handles-class-escaping` | 2 class instances stored in a global | 103 / 200105 | 13.3253 s | 133.25 ns |
+| `handles-class-nonescaping` | 2 class instances that do not leave the iteration | 103 / 103 | 0.0021 s | 0.02 ns (optimized away, not a baseline) |
+
+Individual runs (s). `scratch-terasering-unsafe` 0.0824, 0.0823, 0.0826; `scratch-terasering-safe` 0.1104, 0.1104,
+0.1106; `scratch-malloc` 2.1848, 2.1842, 2.1862; `scratch-array` 7.1715, 7.0991, 7.0917; `scratch-class-escaping` 13.5255,
+13.5334, 13.0118; `handles-terasering-pool` 0.2521, 0.2689, 0.2540; `handles-hand-written-array` 0.3059, 0.3162, 0.3100;
+`handles-class-escaping` 12.9139, 14.1549, 12.9072.
+
+Reading (Assessment):
+- In loops where the optimizer cannot remove the allocation, the arena is about 20 to 160 times cheaper per iteration than
+  the alternatives measured here. The comparison depends on what the loop does, and the `Array` and class variants
+  include the reference counting that comes with them, and for the class variants a store into a global that
+  retains and releases.
+- Safe mode cost about 34 % more than unsafe mode in this arena-only loop (1.10 ns against 0.82 ns). In section 8, in a
+  loop that also uses the pool, it was about 2 %. The cost is the index checks and span bookkeeping and is a larger
+  share when the loop does nothing else.
+- `Pool` was not slower than a hand-written array with an unchecked free stack in this loop (2.58 ns against
+  3.11 ns), although it checks handles and generations. I did not look into why; it may be that the standard library
+  `Array` operations (`removeLast`, `append`, bounds and uniqueness checks) cost more than the pool's single pass.
+  This is not a claim that `Pool` is faster than every hand-written structure.
+- When allocations do not escape the loop, the optimizer removed them completely (0.02 ns). In that case this library is
+  not needed.
+
 ## Not shown
 
 - Platforms examined: aarch64 Linux, x86_64 Linux and arm64 macOS. Not examined: Windows (unsupported), Android and WASI (the platform import exists, but nothing was built or run there), 32-bit targets. Swift 6.4.3 was tested for tests, call counts and disassembly, not for timing or perf. Timing and perf were measured on aarch64 only.
 - The counting shim does not run on macOS, so the dynamic counts exist for Linux only.
 - Debug builds were not examined for call counts. Only `-c release`.
 - Safe mode timing was measured on aarch64 Linux only, on battery with Low Power Mode on, not on AC power, and not on x86_64 or macOS. Its x86_64 counts are only in the CI log.
-- Strict memory safety mode (`-strict-memory-safety`) flags about 45 expressions in the library that are not marked `unsafe`. No audit was done.
+- Strict memory safety: the library target is built with `.strictMemorySafety()` and has no warnings. The 49 expressions that the compiler flagged were marked `unsafe` mechanically, from the compiler's positions, and `Arena` and `Pool` are marked `@safe`. Those markers are statements by the author. Nobody else has reviewed them.
+- The benchmark in section 9 ran once, on aarch64 Linux, on battery power, with 3 runs per variant. It was not run on x86_64, on macOS or on AC power. The class and `Array` variants measure what one plausible way of writing the loop costs, not the best possible hand-optimized version.
 - `@inlinable` makes the bodies of the hot methods part of the module interface for clients (a source-compatibility
   commitment). That is a design cost of build B. The library has no stable binary interface requirement yet (Assessment).
 - Non-hot paths (`init`, `ScopeGuard`) do allocate or reference count, by design.

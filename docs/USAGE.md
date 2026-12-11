@@ -58,7 +58,7 @@ Operations use typed `throws`. `Arena` throws `ArenaError` (`invalidArgument`, `
 
 - Arena memory is not zeroed or initialized. Pool slots hold only the values you store.
 - Elements are not destroyed. `Pool<Element>` needs `Element: BitwiseCopyable`. Put plain values in an arena.
-- Unsafe mode (`alloc`, `unsafePointer(at:)`, `Pool.unsafeGet`, `Pool.unsafeSet`) does not check its arguments in release builds. An offset used after `reset` is not detected.
+- Unsafe mode (`alloc`, `unsafePointer(at:)`, `Pool.unsafeGet`, `Pool.unsafeSet`) does not check its arguments in release builds. An offset used after `reset` is not detected. `unsafePointer(at:)`, `unsafeGet` and `unsafeSet` are marked `@unsafe`: if your target is built with strict memory safety, call them as `unsafe arena.unsafePointer(at: offset)`.
 - Safe mode spans must not outlive the code that borrowed them; the compiler enforces that. Client code cannot return a span from a function.
 - No locking. The types are not `Sendable`, so sharing one between concurrent tasks does not compile, but a shared copy made some other way is not protected.
 - A pool handle can name another value only after the 32-bit generation of its slot wraps, after 4294967296 frees of
