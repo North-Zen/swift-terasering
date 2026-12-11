@@ -46,7 +46,7 @@ private func sumInOtherTask(_ arena: consuming sending Arena) async -> Int {
         let a = try Arena(capacity: 64)
         _ = try a.allocate(UInt8.self, count: 1)
         let s = try a.allocate(UInt64.self, count: 1)
-        let address = s.withUnsafeBufferPointer { Int(bitPattern: $0.baseAddress) }
+        let address = s.span.withUnsafeBufferPointer { Int(bitPattern: $0.baseAddress) }
         #expect(address % MemoryLayout<UInt64>.alignment == 0)
         #expect(a.used == 16)
     }
