@@ -23,8 +23,8 @@ release is tagged. Before 1.0.0 the public API may change in any minor version.
   `deinit` that ends the count) instead of `MutableSpan<Element>`. It has `count`, `isEmpty`, `indices`, a checked
   subscript whose setter is `mutating` (so no write happens while a borrowed `Span` is alive), and borrowed `span`
   and `mutableSpan` views. Other `MutableSpan` and `Span` members are reached through those views. A closure cannot
-  capture an `ArenaSpan` of a `var` arena (for example the right side of `&&`): read values into locals first
-  (docs/USAGE.md).
+  capture an `ArenaSpan` declared with `let` when the arena is a `var` (for example the right side of `&&`):
+  declare it with `var` or read values into locals first (docs/USAGE.md).
 - Removed, as announced in 0.3.0: `alloc(size:align:)`, `allocateBytes(size:align:)`, `set(_:_:)`,
   `unsafeGet(index:)`, `unsafeSet(index:_:)`, the `AnyBitPattern` name, and `ScopeGuard`.
 

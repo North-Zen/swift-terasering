@@ -59,8 +59,9 @@ borrowed standard views, `span` (`Span`) and `mutableSpan` (`MutableSpan`), for 
 end of the arena's life are refused by the compiler where it can see that, and stop the program (a trap) everywhere
 else.
 
-A closure cannot capture an `ArenaSpan` of a `var` arena, and the right side of `&&` and `||` is a closure (Measured,
-Swift 6.2.3 and 6.4.3: "lifetime-dependent value escapes its scope"). Read the values into locals first:
+A closure cannot capture an `ArenaSpan` declared with `let` when the arena is a `var`, and the right side of `&&` and
+`||` is a closure (Measured, Swift 6.2.3, 6.2.4 and 6.4.3: "lifetime-dependent value escapes its scope"; declared with
+`var` it compiles). Declare the span with `var`, or read the values into locals first:
 
 ```swift
 let first = numbers[0], last = flags[15]
@@ -151,8 +152,8 @@ specification, and the set is closed: a new case would be a new major version. A
 - `allocate(_:count:)` and `allocateBytes(byteCount:alignment:)` return `ArenaSpan<Element>` instead of
   `MutableSpan<Element>`. Reading by subscript and `count` work as before; writing by subscript needs `var` (as it
   did). Other `MutableSpan` and `Span` members (`withUnsafeBufferPointer`, `update`, `extracting` and so on) are
-  reached through `span.mutableSpan` (needs `var`) or `span.span`. A closure cannot capture an `ArenaSpan` of a
-  `var` arena (see "ArenaSpan" above).
+  reached through `span.mutableSpan` (needs `var`) or `span.span`. A closure cannot capture an `ArenaSpan` declared
+  with `let` when the arena is a `var` (see "ArenaSpan" above).
 - `reset()` and the end of an arena's life trap while an `ArenaSpan` from it is alive (only reachable where the
   compiler cannot see it: actors and globals). `liveSpanCount` is new.
 - The names deprecated in 0.3.0 are removed, and so is `ScopeGuard` (table below).

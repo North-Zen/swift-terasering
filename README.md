@@ -56,10 +56,12 @@ count borrows, so it cannot close this (Assessment: Swift has no hook where a bo
 refusing it.
 
 The run-time checks are `precondition`s: a build with `-Ounchecked` removes them, and with them the protection above
-and the index checks. Span indices are checked. Cost (Measured, [docs/RESULTS.md](docs/RESULTS.md) section 10): no reference counting
-and no allocation in the loops, and more time than unsafe mode: within noise (the safe build was not slower) in a loop that also uses a pool, about 20 %
-(0.82 ns to 0.98 ns per iteration) in a loop that only uses the arena. It is not zero extra work: each access checks
-its index.
+and the index checks. Span indices are checked. Cost (Measured, [docs/RESULTS.md](docs/RESULTS.md) section 12, aarch64
+Linux): no reference counting and no allocation in the loops. In a loop that only allocates from the arena and resets
+it every iteration: safe mode 0.84 ns per iteration, unsafe mode 0.99 ns; unsafe mode pays about 0.16 ns per `reset()`
+for the live-span check (0.83 ns without it). Differences of this size in that benchmark also move with how the
+optimizer arranges the loop, so read them as "about 1 ns either way", not as a ranking. It is not zero extra work:
+each span access checks its index, and each span updates a count when it starts and ends.
 
 The library compiles without warnings under the compiler's strict memory safety mode, and its unsafe functions are
 marked `@unsafe`. Measured by `scripts/check-safety-compile.sh`: code built with strict memory safety uses safe mode
