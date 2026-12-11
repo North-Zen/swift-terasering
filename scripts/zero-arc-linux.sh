@@ -3,13 +3,13 @@
 # Builds the HotLoop harness in release mode, counts runtime calls with an LD_PRELOAD shim for 1 and
 # 100000 iterations, and prints the disassembly of the hot function.
 set -eu
-cd /src
+cd /src/Harness
 swift --version 2>&1
 uname -srm
 # Build in a scratch directory inside the container so the Mac's .build is not touched.
-swift build -c release --product HotLoop --scratch-path /tmp/build 2>&1 | tail -3
+swift build -c release --scratch-path /tmp/build 2>&1 | tail -3
 BIN=/tmp/build/release/HotLoop
-clang -shared -fPIC -O2 tools/arc-shim/shim.c -o /tmp/shim.so -ldl
+clang -shared -fPIC -O2 /src/tools/arc-shim/shim.c -o /tmp/shim.so -ldl
 for n in 1 100000; do
   echo "== iterations=$n"
   LD_PRELOAD=/tmp/shim.so $BIN $n

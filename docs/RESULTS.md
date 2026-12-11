@@ -16,8 +16,8 @@ result is the same for both. Sections below say which build each number belongs 
 | Linux kernel (Podman VM) | Linux 6.17.7-300.fc43.aarch64 |
 | perf image | `localhost/arcgc-prof` (Swift 6.2.4, perf 6.8.0-155 from `/usr/lib/linux-tools-6.8.0-155/perf`), run with `--privileged` |
 | macOS | 26.5, Apple Swift 6.2.3 (swiftlang-6.2.3.3.21), arm64-apple-macosx26.0 |
-| Build | `swift build -c release --product HotLoop` (library and harness in one package) |
-| Harness | `Sources/HotLoop/main.swift`: `hot(iterations:arena:pool:)`, `@inline(never)`. Per iteration: `arena.reset`, 2 `arena.alloc`, 2 stores and loads, 2 `pool.allocate`, 1 `pool.set`, 2 `pool.get`, 2 `pool.free` |
+| Build | `swift build -c release` in `Harness/` (a separate package that depends on the library by path) |
+| Harness | `Harness/Sources/HotLoop/main.swift`: `hot(iterations:arena:pool:)`, `@inline(never)`. Per iteration: `arena.reset`, 2 `arena.alloc`, 2 stores and loads, 2 `pool.allocate`, 1 `pool.set`, 2 `pool.get`, 2 `pool.free` |
 | Counting shim | `tools/arc-shim/shim.c`, LD_PRELOAD, counts `swift_retain`, `swift_release`, `swift_bridgeObjectRetain/Release`, `swift_allocObject`, `swift_slowAlloc` |
 
 Commands (from the repository root):
@@ -25,7 +25,7 @@ Commands (from the repository root):
 ```
 podman run --rm -v "$PWD":/src:ro docker.io/library/swift:6.2 sh /src/scripts/zero-arc-linux.sh
 podman run --rm --privileged -v "$PWD":/src:ro localhost/arcgc-prof sh /src/scripts/perf-linux.sh
-swift build -c release --product HotLoop && otool -tV .build/release/HotLoop     # macOS disassembly
+(cd Harness && swift build -c release && otool -tV .build/release/HotLoop)     # macOS disassembly
 podman run --rm -v "$PWD":/src:ro docker.io/library/swift:6.2 sh /src/scripts/time-linux.sh   # wall time
 ```
 
@@ -112,6 +112,19 @@ metadata (`memcpy@plt`, value witnesses). No retain, release, allocObject or mal
   kinds as on 6.2.4: error-path witness-table accessors and `swift_willThrowTypedImpl`.
 - All 45 tests pass on Linux (swift:6.2, Swift 6.2.4) in debug and in release (`-c release -Xswiftc -enable-testing`),
   and on macOS in debug and in release.
+
+## 6. Sanitizer and randomized tests (Measured)
+
+- `scripts/asan-linux.sh` (Swift 6.2.4, aarch64 Linux): the full suite, 48 tests, passes under AddressSanitizer with
+  `allocator_may_return_null=1`. That option is needed because the tests request absurd sizes on purpose (to check
+  `outOfMemory`) and the sanitizer otherwise aborts on such a request. With leak detection on, the process exits 1
+  because LeakSanitizer reports 368 bytes in 6 allocations; every one of them is in the toolchain's XCTest runner
+  and none has a Terasering frame (the script greps for it). With leak detection off the run is clean (exit 0).
+- UndefinedBehaviorSanitizer is not supported by this toolchain for this target (`unsupported option
+  '-sanitize=undefined'`). Not run. ThreadSanitizer was not run (no thread-safety claim is made).
+- `ModelTests`: 300 rounds each of random operations on the arena and the pool, compared with simple reference
+  models (fixed seed). Mutation check (Measured): changing the pool so that it ignores the generation, or so that it
+  breaks the LIFO order, makes these tests fail, along with the unit tests that cover those rules.
 
 ## Not shown
 

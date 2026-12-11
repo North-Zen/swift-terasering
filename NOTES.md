@@ -9,7 +9,7 @@ Tests: `Tests/TeraseringTests/ScopeGuardTests.swift`. Each test records events i
 
 | Situation | Observed order | Label |
 | :-- | :-- | :-- |
-| Guard created, never used again, scope ends | body 1, body 2, deinit, after scope | Measured |
+| Guard created, used only by the last statement, scope ends | body 1, body 2, deinit, after scope | Measured |
 | `_ = consume g` in the middle of a scope | before consume, deinit, after consume | Measured |
 | Borrowing use (`inspect(g)`), then more statements | after last use, end of body, deinit | Measured |
 | `consume` then scope end | deinit once | Measured |

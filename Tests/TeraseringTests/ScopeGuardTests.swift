@@ -12,13 +12,14 @@ private final class Recorder: @unchecked Sendable {
 private func inspect(_ g: borrowing ScopeGuard) {}
 
 @Suite struct ScopeGuardTests {
-    /// The guard is never used after it is created. The closure must still wait for the end of the scope.
+    /// The guard's only use is the last statement of the scope. The closure still waits for the end of the scope.
     @Test func runsAtEndOfScope() {
         let log = Recorder()
         func scope() {
             let g = ScopeGuard { log.note("deinit") }
             log.note("body 1")
             log.note("body 2")
+            inspect(g)
         }
         scope()
         log.note("after scope")
