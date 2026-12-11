@@ -52,11 +52,41 @@ For other types use `allocateBytes(byteCount:alignment:)` and build the value yo
 
 ## Where the arena lives
 
-- A local variable or a parameter: spans work, and `reset()` while a span is alive does not compile.
-- A static or global variable: spans work, and `reset()` while a span is alive does not compile (Measured with a
-  `@MainActor` static in `scripts/compile-checks/`).
-- A stored property of a class: the compiler refuses to hand out a span ("escapes its scope"). Move the arena into a
-  local variable for the work, or use unsafe mode, which works anywhere.
+- **A local variable or a parameter: the safe place.** Spans work, `reset()` while a span is alive does not compile,
+  and no other task can reach the arena, also across an `await`.
+- **A stored property of an actor, or a global or static variable: do not use safe mode with spans that live across
+  an `await`.** The compiler accepts it, but while one call waits, another call to the same actor (or the same global
+  actor) can reset the arena and allocate again, and the waiting span then sees the new allocation's bytes (Measured,
+  Swift 6.2.4 and 6.4.3; `scripts/compile-checks/known-hole-*.swift`). Without an `await`, a `reset()` while a span is
+  alive is refused in the same function (global) or traps at run time (actor), but that is not enough to rely on.
+- A stored property of a class: the compiler refuses to hand out a span ("escapes its scope").
+
+For an actor, take the arena out into a local for the work and put it back (Measured on macOS, Swift 6.2.3: this
+compiles, runs correctly, and puts the arena back after an `ArenaError.full`). A `defer` that puts it back does not
+compile ("missing reinitialization of closure capture"), hence the explicit error handling:
+
+```swift
+actor Encoder {
+    var arena: Arena? = try! Arena(capacity: 4096)
+    func encode(count: Int) throws(ArenaError) -> UInt8 {
+        var local = arena.take()!          // the actor no longer holds it: a reentrant call finds nil
+        var result: UInt8 = 0
+        var failure: ArenaError? = nil
+        do throws(ArenaError) {
+            var span = try local.allocate(UInt8.self, count: count)
+            span[0] = 7
+            result = span[0]
+        } catch { failure = error }
+        local.reset()
+        arena = consume local              // put back, also after an error
+        if let failure { throw failure }
+        return result
+    }
+}
+```
+
+A reentrant call during an `await` in such a method finds `nil` instead of the arena, so it cannot reset it under a
+live span. Unsafe mode works anywhere, under your own rules.
 
 ## Moving to another task
 

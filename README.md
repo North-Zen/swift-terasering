@@ -24,14 +24,23 @@ again and the optimizer cannot remove the allocation (see "How it compares" belo
 ## Two modes
 
 **Safe mode** (the default way to use `Arena`). `arena.allocate(UInt64.self, count: 4)` returns a `MutableSpan` that
-borrows the arena. Measured by `scripts/check-safety-compile.sh`, the compiler:
+borrows the arena. **Keep the arena in a local variable or pass it as a parameter.** For an arena stored in an actor
+or in a global, safe mode has a known hole (below). Measured by `scripts/check-safety-compile.sh`, the compiler:
 - accepts several spans alive at the same time,
 - rejects `reset()` while a span is alive, so a span cannot be used after a reset,
 - rejects returning a span from a function in client code,
-- refuses a span from an arena stored in a class property (keep the arena in a local, a parameter or a static; see [docs/USAGE.md](docs/USAGE.md)),
+- refuses a span from an arena stored in a class property,
 - rejects element types that have invalid bit patterns (`Bool`, enums, pointers), because the memory is not initialized and safe code can read it: typed allocation takes only `FullyInhabited` types (integers and floating point numbers, and your own types that you conform to it, which is a promise the compiler cannot check),
 - rejects using an `Arena` or a `Pool` after it was moved into a concurrent task (so one cannot be shared), and accepts the move itself,
 - rejects giving a `Pool<Int>` handle to a `Pool<Float>`.
+
+**Known hole (Measured, Swift 6.2.4 and 6.4.3).** With an arena stored in an actor or in a global (`@MainActor
+static`), one call can keep a span across an `await` while another call to the same actor resets the arena and
+allocates again. The compiler accepts it and nothing traps: the first span then reads the second allocation's bytes.
+The checks `known-hole-actor-reentrancy` and `known-hole-global-reentrancy` in `scripts/compile-checks/` reproduce
+it. Found by using the library in a real project (an actor based gateway), after the 0.3.0 audit. Until it is closed:
+use safe mode only with an arena in a local variable or a parameter (no other task can reach it), or take the arena
+out of the actor into a local for the work (`docs/USAGE.md`), or use unsafe mode under your own rules.
 
 Span indices are checked. Cost (Measured, [docs/RESULTS.md](docs/RESULTS.md) section 10): no reference counting
 and no allocation in the loops, and more time than unsafe mode: within noise (the safe build was not slower) in a loop that also uses a pool, about 20 %

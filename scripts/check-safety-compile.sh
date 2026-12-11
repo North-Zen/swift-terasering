@@ -4,7 +4,9 @@
 # in release mode (an optimizer crash on Swift 6.2.4 for Linux only showed in optimized builds).
 # The first line says what to expect:  "// expect: compile"  or  "// expect-error: <text in the compiler output>".
 # An "expect-error" check passes only if the build fails AND an error with that text is reported on a line of the
-# snippet that contains the word "rejected", so a snippet that fails for another reason (a typo) does not pass. Works on macOS and Linux. Usage: check-safety-compile.sh [repo-root]
+# snippet that contains the word "rejected", so a snippet that fails for another reason (a typo) does not pass.
+# An "expect: compile" snippet whose second line is "// run-output: <text>" is also run, and its output must contain
+# the text (used by the known-hole-* snippets, which document what safe mode does NOT protect against). Works on macOS and Linux. Usage: check-safety-compile.sh [repo-root]
 ROOT=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 WORK=$(mktemp -d)
 FAILED=0
@@ -36,7 +38,14 @@ PKG
   sed "s/$ESC\[[0-9;]*m//g" "$d/raw.log" > "$d/out.log"
   case "$want" in
     "// expect: compile")
-      if [ $status -eq 0 ]; then echo "PASS  $name (compiles)"; else echo "FAIL  $name (should compile)"; tail -15 "$d/out.log"; FAILED=1; fi ;;
+      if [ $status -ne 0 ]; then echo "FAIL  $name (should compile)"; tail -15 "$d/out.log"; FAILED=1; continue; fi
+      # A second line "// run-output: <text>" means: run the program, and its output must contain the text.
+      run=$(sed -n 2p "$f" | sed -n 's|^// run-output: ||p')
+      if [ -n "$run" ]; then
+        out=$("$WORK/build-$name/release/Snippet" 2>&1)
+        if printf '%s' "$out" | grep -qF -- "$run"; then echo "PASS  $name (compiles; run printed: $run)"
+        else echo "FAIL  $name (run output did not contain: $run; got: $out)"; FAILED=1; fi
+      else echo "PASS  $name (compiles)"; fi ;;
     "// expect-error: "*)
       text=${want#"// expect-error: "}
       # The error must be reported on a line of the snippet that says "rejected", with the expected text in the

@@ -3,6 +3,23 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
+## Unreleased
+
+### Found
+
+- Safe mode has a memory safety hole for an arena stored in an actor or in a global variable: one call keeps a span
+  across an `await`, another call to the same actor resets the arena and allocates again, and the first span reads
+  the new allocation's bytes. No `unsafe` in the client, no compiler error, no trap (Measured, Swift 6.2.4 and 6.4.3).
+  Found by using 0.3.0 in an actor based gateway. Making `allocate` `mutating` was tried and does not close it.
+  Reproduced by two new `known-hole-*` compile checks, which run the program and expect the bad result, so they fail
+  once the hole is closed.
+
+### Fixed (documentation)
+
+- README, USAGE and STABILITY no longer call a static arena safe. Safe mode is documented as safe for an arena in a
+  local variable or a parameter; USAGE shows a verified pattern for an actor (take the arena out into a local and put
+  it back).
+
 ## 0.3.0 (2026-12-11)
 
 Pre-1.0: the API may still change. This version is the result of an audit (docs/RESULTS.md, section 11) and makes the
