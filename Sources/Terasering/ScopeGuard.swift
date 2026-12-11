@@ -1,0 +1,19 @@
+/// Runs a closure exactly once when the guard's life ends.
+///
+/// The guard is noncopyable, so there is one owner. The closure runs when the owner goes out of scope,
+/// or earlier if the owner is given to `consume`. It cannot run twice, because the value cannot be copied
+/// and a consumed value cannot be used again.
+///
+/// The closure is stored as a closure value, so creating a guard with a capturing closure may allocate.
+/// A guard is meant for setup and teardown code, not for the hot path.
+public struct ScopeGuard: ~Copyable {
+    private let action: () -> Void
+
+    public init(_ action: @escaping () -> Void) {
+        self.action = action
+    }
+
+    deinit {
+        action()
+    }
+}

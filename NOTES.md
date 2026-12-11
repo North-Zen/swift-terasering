@@ -1,0 +1,22 @@
+# Notes
+
+Labels: Measured (run here, output seen), Hypothesis, Assessment.
+
+## ScopeGuard: when does deinit run?
+
+Toolchain: Apple Swift 6.2.3 (swiftlang-6.2.3.3.21), arm64-apple-macosx26.0, debug build, `scripts/test.sh`.
+Tests: `Tests/TeraseringTests/ScopeGuardTests.swift`. Each test records events in order and compares the list.
+
+| Situation | Observed order | Label |
+| :-- | :-- | :-- |
+| Guard created, never used again, scope ends | body 1, body 2, deinit, after scope | Measured |
+| `_ = consume g` in the middle of a scope | before consume, deinit, after consume | Measured |
+| Borrowing use (`inspect(g)`), then more statements | after last use, end of body, deinit | Measured |
+| `consume` then scope end | deinit once | Measured |
+| `take(g)` where the parameter is `consuming` | in take, deinit, after take | Measured |
+
+What this shows (Measured, debug build only): for a noncopyable value with a `deinit`, the closure runs at the end of
+the scope, not right after the last use, and `consume` ends the life at that statement.
+
+Not measured: release builds (`-O`). Whether the optimizer may move the end of life earlier in an optimized build is
+not tested here (Hypothesis: it may not, because a deinit is an observable side effect, but this was not checked).
