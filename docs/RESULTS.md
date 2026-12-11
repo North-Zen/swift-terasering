@@ -449,6 +449,16 @@ while the compiler keeps the arena on one thread. Not changed in the code: docum
 with a CI check, and recorded by `known-hole-preconcurrency-import`. An atomic cursor and count would close it at a cost
 on every allocation; left as a decision for later.
 
+**Third adversarial review (a separate AI session: Pool, error and edge paths, specification).** Nothing wrong in the
+library's own code: pool and arena capacities from `Int.min` to `Int.max`, sizes that overflow, handles at every edge
+index and generation, double free, free after reset, LIFO order and generations against SPEC 4.4 and 4.5, zero sized
+element types, byte counts and alignments at the extremes, and `used` after every error, all behaved as the
+specification says. All 33 vectors run. Found: Swift computes the size of an `InlineArray` of 4 GiB or more modulo
+2^32 (measured here again without the library, Swift 6.2.4 and 6.4.3: `InlineArray<536870912, UInt64>` has size 0,
+`InlineArray<2305843009213693953, UInt64>` size 8), while its subscript accepts the full count in release builds. With
+a truthful `FullyInhabited` conformance, the arena hands out 8 bytes and the subscript writes 160 bytes past them
+(AddressSanitizer: heap-buffer-overflow). Documented as a rule; recorded by `known-hole-huge-inline-array`.
+
 **Second review (read only, a separate AI session).** It found, among others: the USAGE actor example crashed on a
 reentrant call (`take()!`), a setter that let a write happen under a live `Span` view, exit tests that accepted any
 failure and depended on sleeps, stale text, and claims without labels. All were fixed in this change: the example now

@@ -48,6 +48,9 @@ from another module, such as a SIMD vector, needs `@retroactive`:
 extension SIMD4: @retroactive FullyInhabited where Scalar == Float {}
 ```
 
+Never conform an `InlineArray` of 4 GiB or more (or a type that contains one): Swift 6.2.4 and 6.4.3 compute its size
+modulo 2^32, so the arena would hand out a few bytes that the type's subscript indexes far past (Measured).
+
 For other types use `allocateBytes(byteCount:alignment:)` and build the value yourself, or use unsafe mode.
 
 ## ArenaSpan

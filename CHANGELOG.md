@@ -34,6 +34,10 @@ release is tagged. Before 1.0.0 the public API may change in any minor version.
 
 ### Found, not fixable in this library
 
+- Swift computes the size of an `InlineArray` of 4 GiB or more modulo 2^32 (Measured, Swift 6.2.4 and 6.4.3, with no
+  library involved: 2^29 `UInt64` values report size 0). Conformed to `FullyInhabited`, such a type gets a few bytes
+  from the arena and its subscript writes past them (AddressSanitizer: heap-buffer-overflow). Documented as a rule in
+  `FullyInhabited`, README and USAGE; recorded by `known-hole-huge-inline-array`. Found by a third adversarial review.
 - Safe mode needs Swift 6 language mode and no `@preconcurrency import Terasering` in the client. With either, the
   compiler lets two threads share an arena (a warning or nothing instead of an error; on Swift 6.4.3 not even
   `.treatAllWarnings(as: .error)` restores the error), the cursor and the live-span count race, and allocations

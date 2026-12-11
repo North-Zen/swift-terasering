@@ -41,7 +41,7 @@ cannot outlive the arena. Two layers enforce that:
 The compiler also:
 - accepts several spans alive at the same time,
 - refuses a span from an arena stored in a class property,
-- rejects element types that have invalid bit patterns (`Bool`, enums, pointers), because the memory is not initialized and safe code can read it: typed allocation takes only `FullyInhabited` types (integers and floating point numbers, and your own types that you conform to it, which is a promise the compiler cannot check),
+- rejects element types that have invalid bit patterns (`Bool`, enums, pointers), because the memory is not initialized and safe code can read it: typed allocation takes only `FullyInhabited` types (integers and floating point numbers, and your own types that you conform to it, which is a promise the compiler cannot check; never an `InlineArray` of 4 GiB or more, whose size Swift computes wrongly, see `known-hole-huge-inline-array`),
 - rejects using an `Arena` or a `Pool` after it was moved into a concurrent task (so one cannot be shared), and accepts the move itself,
 - rejects giving a `Pool<Int>` handle to a `Pool<Float>`.
 

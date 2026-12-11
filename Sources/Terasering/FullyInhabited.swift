@@ -21,6 +21,10 @@
 /// A type from another module, such as `SIMD4<Float>`, can be conformed with `@retroactive`:
 ///
 ///     extension SIMD4: @retroactive FullyInhabited where Scalar == Float {}
+///
+/// Never conform an `InlineArray` of 4 GiB or more, or a type that contains one. Swift (6.2.4 and 6.4.3) computes
+/// the size of such a type modulo 2^32, so the arena reserves a few bytes while the type's subscript indexes far past
+/// them (Measured: heap-buffer-overflow; `scripts/compile-checks/known-hole-huge-inline-array.swift`).
 public protocol FullyInhabited: BitwiseCopyable {}
 
 extension Int8: FullyInhabited {}
