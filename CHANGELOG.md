@@ -3,7 +3,9 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
-## Unreleased
+## 0.2.0 (2026-12-11)
+
+Pre-1.0: the API may still change. See docs/STABILITY.md for what is missing before 1.0.
 
 Breaking changes are allowed before 1.0.0. This version changes the API of `Arena` and the minimum toolchain.
 
