@@ -37,4 +37,17 @@ Measured results with toolchain versions and commands are in [docs/RESULTS.md](d
 `./scripts/test.sh` (adds the Testing framework path when only the Command Line Tools are installed).
 The conformance test runs every case in `vectors/`.
 
-Requires Swift 6.2 or newer.
+Requires Swift 6.2 or newer. Tested on macOS and Linux (aarch64 and x86_64). Usage is in [docs/USAGE.md](docs/USAGE.md),
+changes are in [CHANGELOG.md](CHANGELOG.md), and contributions are described in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Installation
+
+```swift
+.package(url: "https://github.com/North-Zen/swift-terasering.git", from: "0.1.0"),
+// then, in a target:
+.product(name: "Terasering", package: "swift-terasering"),
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).

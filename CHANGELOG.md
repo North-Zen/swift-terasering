@@ -3,9 +3,9 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
-## Unreleased
+## 0.1.0 (2026-12-11)
 
-First implementation of SPEC.md v0.1 in Swift.
+First release. Experimental. First implementation of SPEC.md v0.1 in Swift.
 
 ### Added
 - `Arena`: bump allocator over one block, noncopyable, offsets as results (SPEC section 3).

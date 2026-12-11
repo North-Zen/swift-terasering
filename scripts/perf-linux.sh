@@ -1,5 +1,7 @@
 #!/bin/sh
-# Runs inside the arcgc-prof container (Swift 6.2.4 and perf), repository mounted at /src.
+# Runs inside a Linux container that has both Swift 6.2 and perf, repository mounted at /src. The measurements in
+# docs/RESULTS.md used a local image of that kind; the perf path below is the one in that image, adjust it for yours.
+# The container needs --privileged for perf to open the cpu-clock event.
 # Samples the HotLoop harness with the cpu-clock software event and prints the share per symbol.
 set -eu
 cd /src/Harness
