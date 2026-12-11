@@ -26,19 +26,19 @@ public struct PoolHandle: Hashable, Sendable {
 /// store, destruction of elements (`Element` must be `BitwiseCopyable`, plain bytes with no references),
 /// and thread safety.
 public struct Pool<Element: BitwiseCopyable>: ~Copyable {
-    private let base: UnsafeMutableRawPointer
-    private let elements: UnsafeMutablePointer<Element>
-    private let generations: UnsafeMutablePointer<UInt32>
-    private let occupied: UnsafeMutablePointer<Bool>
+    @usableFromInline internal let base: UnsafeMutableRawPointer
+    @usableFromInline internal let elements: UnsafeMutablePointer<Element>
+    @usableFromInline internal let generations: UnsafeMutablePointer<UInt32>
+    @usableFromInline internal let occupied: UnsafeMutablePointer<Bool>
     /// The free list as a stack: `freeStack[freeCount - 1]` is the top.
-    private let freeStack: UnsafeMutablePointer<UInt32>
-    private var freeCount: Int
+    @usableFromInline internal let freeStack: UnsafeMutablePointer<UInt32>
+    @usableFromInline internal var freeCount: Int
 
     /// The number of slots, fixed at creation.
     public let capacity: Int
 
     /// The number of occupied slots.
-    public var count: Int { capacity - freeCount }
+    @inlinable public var count: Int { capacity - freeCount }
 
     /// Creates a pool with `capacity` slots. Slot 0 is the first to be allocated, then slot 1, and so on.
     /// - Throws: `invalidArgument` unless `capacity` is in 1...4294967295, `outOfMemory` if the memory
@@ -81,14 +81,14 @@ public struct Pool<Element: BitwiseCopyable>: ~Copyable {
     }
 
     /// Puts every slot on the free stack with slot 0 on top.
-    private static func fillFreeStack(_ stack: UnsafeMutablePointer<UInt32>, capacity: Int) {
+    @usableFromInline internal static func fillFreeStack(_ stack: UnsafeMutablePointer<UInt32>, capacity: Int) {
         for k in 0..<capacity {
             stack[k] = UInt32(truncatingIfNeeded: capacity - 1 - k)
         }
     }
 
     /// Checks a handle and returns its slot index.
-    private func slot(of handle: PoolHandle) throws(PoolError) -> Int {
+    @inlinable internal func slot(of handle: PoolHandle) throws(PoolError) -> Int {
         let i = Int(handle.index)
         guard i < capacity else { throw .invalidHandle }
         guard occupied[i], generations[i] == handle.generation else { throw .stale }
@@ -97,7 +97,7 @@ public struct Pool<Element: BitwiseCopyable>: ~Copyable {
 
     /// Stores `value` in the slot on top of the free list and returns a handle to it.
     /// - Throws: `full` if every slot is occupied.
-    public mutating func allocate(_ value: Element) throws(PoolError) -> PoolHandle {
+    @inlinable public mutating func allocate(_ value: Element) throws(PoolError) -> PoolHandle {
         guard freeCount > 0 else { throw .full }
         freeCount -= 1
         let i = Int(freeStack[freeCount])
@@ -108,7 +108,7 @@ public struct Pool<Element: BitwiseCopyable>: ~Copyable {
 
     /// Frees the slot. Its generation is incremented (wrapping), so every handle issued for it becomes stale.
     /// - Throws: `invalidHandle` if the index is out of range, `stale` if the slot is free or reused.
-    public mutating func free(_ handle: PoolHandle) throws(PoolError) {
+    @inlinable public mutating func free(_ handle: PoolHandle) throws(PoolError) {
         let i = try slot(of: handle)
         occupied[i] = false
         generations[i] &+= 1
@@ -118,21 +118,21 @@ public struct Pool<Element: BitwiseCopyable>: ~Copyable {
 
     /// Returns the value of the slot. Does not change state.
     /// - Throws: `invalidHandle` or `stale`, as for `free`.
-    public func get(_ handle: PoolHandle) throws(PoolError) -> Element {
+    @inlinable public func get(_ handle: PoolHandle) throws(PoolError) -> Element {
         let i = try slot(of: handle)
         return elements[i]
     }
 
     /// Replaces the value of the slot. Does not change the generation.
     /// - Throws: `invalidHandle` or `stale`, as for `free`.
-    public mutating func set(_ handle: PoolHandle, _ value: Element) throws(PoolError) {
+    @inlinable public mutating func set(_ handle: PoolHandle, _ value: Element) throws(PoolError) {
         let i = try slot(of: handle)
         elements[i] = value
     }
 
     /// Frees every occupied slot, increments its generation (wrapping) and rebuilds the free list in its
     /// initial order. Every handle issued before is stale afterwards. O(capacity).
-    public mutating func reset() {
+    @inlinable public mutating func reset() {
         for i in 0..<capacity where occupied[i] {
             occupied[i] = false
             generations[i] &+= 1

@@ -3,6 +3,11 @@
 Labels: Measured (run here, output seen), Hypothesis, Assessment. Date: 2026-12-11.
 This covers SPEC.md section 7, item 3 (guarantees 5.1 and 5.2) for this Swift implementation.
 
+Two builds were measured. **Build A** (commit `ce2de1f`): public methods not inlinable, so `Pool` and `Arena` are
+called through the module boundary. **Build B** (the commit that follows it): the hot methods are `@inlinable` and the
+stored properties `@usableFromInline`, so the compiler can specialize and inline them into the caller. The ARC
+result is the same for both. Sections below say which build each number belongs to.
+
 ## Setup
 
 | Item | Value |
@@ -21,77 +26,82 @@ Commands (from the repository root):
 podman run --rm -v "$PWD":/src:ro docker.io/library/swift:6.2 sh /src/scripts/zero-arc-linux.sh
 podman run --rm --privileged -v "$PWD":/src:ro localhost/arcgc-prof sh /src/scripts/perf-linux.sh
 swift build -c release --product HotLoop && otool -tV .build/release/HotLoop     # macOS disassembly
+podman run --rm -v "$PWD":/src:ro docker.io/library/swift:6.2 sh /src/scripts/time-linux.sh   # wall time
 ```
 
-## 1. Call counts (Measured)
+## 1. Call counts (Measured, builds A and B)
 
 Checksums are correct by hand calculation (5i + 2 per iteration, 24999950000 for 100000 iterations), so the loop did
-the intended work and no error path ran.
+the intended work and no error path ran (an error would add 1000000007 to the checksum).
 
 | Iterations | retain | release | bridgeRetain | bridgeRelease | allocObject | slowAlloc |
 | --: | --: | --: | --: | --: | --: | --: |
 | 1 | 0 | 3 | 1 | 6 | 1 | 0 |
 | 100000 | 0 | 3 | 1 | 6 | 1 | 0 |
 
-The counts do not change between 1 and 100000 iterations, so the cost per iteration is zero for every counted call.
-The nonzero constants are start-up work by the runtime and the harness (argument handling, `print`).
+Identical for build A and build B. The counts do not change between 1 and 100000 iterations, so the cost per
+iteration is zero for every counted call. The nonzero constants are start-up work by the runtime and the harness
+(argument handling, `print`).
 
 **Verdict (Measured): PASS.** Zero retain, release and allocObject per iteration inside the loop, on Linux aarch64, Swift 6.2.4.
 
 Limits of this check: the shim sees only calls that go through the dynamic symbol table (code in the executable calling
 the runtime library). Calls made inside the runtime library are not seen. That is why checks 2 and 3 exist.
 
-## 2. Disassembly (Measured)
+## 2. Disassembly of the hot function (Measured)
 
 Hot function `$s7HotLoop3hot10iterations5arena4pools6UInt64VSi_10Terasering5ArenaVzAH4PoolVySiGztF`.
 
-- Linux aarch64 (`objdump -d`): 140 instruction lines. 10 `bl` instructions: 2 x `Arena.alloc`, 2 x `Pool.allocate`,
-  2 x `Pool.get`, 1 x `Pool.set`, 2 x `Pool.free` (Pool calls via the generic entry points), and 1 x
-  `__swift_instantiateConcreteTypeFromMangledName` (a cached metadata lookup for `Pool<Int>`). No branch to a
-  named symbol other than these (no tail calls). No mention of `swift_retain`, `swift_release`, `swift_allocObject`,
-  `swift_bridgeObject*`, `swift_slowAlloc` or `swift_beginAccess`.
-- macOS arm64 (`otool -tV`): 144 instructions, the same 10 calls, none to retain, release or alloc.
-- Static scan of all 92 Terasering functions in the Linux binary: the only branch targets that are allocation or
-  reference counting are `posix_memalign` (in the two `init` functions, creation only), and
-  `swift_retain`, `swift_release`, `swift_release_n` inside `ScopeGuard` (it holds a closure; it is not used in the hot
-  path). `Arena.alloc`, `Pool.allocate`, `free`, `get`, `set`, `reset` contain none. `swift_willThrowTypedImpl` appears
-  on the throwing paths only; those paths did not run in the loop (checksum check above).
-- This is presence of call sites, plus the dynamic counts above. It is not a proof for other targets or compilers.
+**Build A, Linux aarch64:** 140 instruction lines, 10 `bl`: the calls to `Arena.alloc` (2), `Pool.allocate` (2),
+`get` (2), `set` (1), `free` (2), and one `__swift_instantiateConcreteTypeFromMangledName`. macOS arm64: 144
+instructions, the same 10 calls.
 
-## 3. perf (Measured, indicative)
+**Build B, Linux aarch64:** 170 instruction lines, 12 `bl`, none to `Arena` or `Pool` functions (they are inlined).
+The calls left are 6 `PoolError` and 2 `ArenaError` witness-table accessors and 4 `swift_willThrowTypedImpl`, which belong
+to the throwing branches. **macOS arm64:** 224 instructions, 12 calls: 6 `PoolError` and 2 `ArenaError` witness-table
+accessors, 2 `swift_willThrowTypedImpl`, 2 `_stdlib_isOSVersionAtLeast` (availability checks next to the throw hook).
+I did not trace control flow to prove these sit only on error branches. The checksum shows that no error ran.
 
-`perf record -e cpu-clock -F 499`, 300000000 iterations, 6672 samples, self time by symbol:
+In every build and on both platforms: no mention of `swift_retain`, `swift_release`, `swift_allocObject`,
+`swift_bridgeObject*`, `swift_slowAlloc` or `swift_beginAccess` in the hot function.
 
-| Share | Symbol |
-| --: | :-- |
-| 16.4 % | `Pool.slot(of:)` (handle check) |
-| 15.4 % | `hot` |
-| 14.2 % | `Pool.allocate` |
-| 11.2 % | `Arena.alloc` |
-| 11.1 % | `Pool.free` |
-| 8.2 % | `memcpy@plt` |
-| 4.5 % | `Pool.set` |
-| 2.7 % | `Pool.get` |
-| 2.5 % | runtime value witness `initializeWithTake` for `UInt` |
-| 1.0 % | `__swift_instantiateConcreteTypeFromMangledName` |
+Static scan of all Terasering functions in the Linux binary (builds A and B): the only branch targets that are
+allocation or reference counting are `posix_memalign` (in the two `init` functions, creation only), and
+`swift_retain`, `swift_release`, `swift_release_n` inside `ScopeGuard` (it holds a closure; it is not used in the hot
+path). `Arena.alloc`, `Pool.allocate`, `free`, `get`, `set`, `reset` contain none.
 
-No `swift_retain`, `swift_release`, `swift_allocObject` or `malloc`/`free` symbol appears in the top entries.
-The remaining entries are unnamed addresses (about 12 % in total, in the range 0xa1940 to 0xa1988, which I did not
-resolve) and entries below 1 %. Shares are sample shares, not rates.
+This is presence of call sites plus the dynamic counts above. It is not a proof for other targets or compilers.
 
-## 4. A finding that is not about reference counting (Measured, then Hypothesis)
+## 3. Wall time (Measured, indicative)
 
-Measured: `Pool<Int>` is not specialized when called from another module in this build. The profile shows
-`memcpy@plt` and a runtime value-witness function (generic code that copies the element through type metadata),
-and the hot function calls the generic entry points. So the loop is free of reference counting but pays for generic dispatch.
+`scripts/time-linux.sh`: 300000000 iterations of the loop, Linux aarch64 in the Podman VM, Swift 6.2.4, release build.
+Shared VM, no CPU pinning, so only the ratio between the builds is meaningful, and only roughly.
 
-Hypothesis: making the public `Pool` and `Arena` methods `@inlinable` (which requires the stored properties to be
-`@usableFromInline`) would let the compiler specialize and inline them. Not tried, not timed. No throughput claim is made here.
+| Build | Run 1 | Run 2 | Run 3 | Per iteration (mean) |
+| :-- | --: | --: | --: | --: |
+| A (not inlinable) | 13.321 s | 13.318 s | 13.323 s | about 44 ns |
+| B (`@inlinable`) | 1.515 s | 1.519 s | 1.515 s | about 5 ns |
+
+Measured: build B ran this loop about 8.8 times faster than build A. This is one synthetic loop on one machine; it is
+not a general speed claim for the library.
+
+## 4. perf (Measured, indicative)
+
+`perf record -e cpu-clock -F 499`, 300000000 iterations, self time by symbol.
+
+**Build A** (6672 samples): `Pool.slot(of:)` 16.4 %, `hot` 15.4 %, `Pool.allocate` 14.2 %, `Arena.alloc` 11.2 %,
+`Pool.free` 11.1 %, `memcpy@plt` 8.2 %, `Pool.set` 4.5 %, `Pool.get` 2.7 %, runtime value witness
+`initializeWithTake` 2.5 %, `__swift_instantiateConcreteTypeFromMangledName` 1.0 %, and about 12 % in unnamed addresses
+that I did not resolve. Build A was calling generic entry points of `Pool<Int>` and copying elements through type
+metadata (`memcpy@plt`, value witnesses). No retain, release, allocObject or malloc symbol among the top entries.
+
+**Build B** (758 samples): 100.00 % in `hot`. No sample in any allocator, reference counting or runtime symbol.
 
 ## Not shown
 
-- Throughput was not timed in a controlled setting. perf shares are only indicative.
 - Only aarch64 Linux and arm64 macOS were examined. x86_64 and Swift 6.4.3 were not tested.
 - The counting shim does not run on macOS, so the dynamic counts exist for Linux only.
 - Debug builds were not examined. Only `-c release`.
+- `@inlinable` makes the bodies of the hot methods part of the module interface for clients (a source-compatibility
+  commitment). That is a design cost of build B. The library has no stable binary interface requirement yet (Assessment).
 - Non-hot paths (`init`, `ScopeGuard`) do allocate or reference count, by design.
