@@ -1,0 +1,91 @@
+{
+  "suite": "pool",
+  "cases": [
+    {
+      "name": "fills in slot order then reports full",
+      "capacity": 3,
+      "ops": [
+        { "op": "allocate", "value": 10, "as": "a", "expect": { "handle": { "index": 0, "generation": 0 } } },
+        { "op": "allocate", "value": 20, "as": "b", "expect": { "handle": { "index": 1, "generation": 0 } } },
+        { "op": "allocate", "value": 30, "as": "c", "expect": { "handle": { "index": 2, "generation": 0 } } },
+        { "op": "allocate", "value": 40, "expect": { "error": "Full" } },
+        { "op": "count", "expect": { "value": 3 } }
+      ]
+    },
+    {
+      "name": "freed slot is reused with a new generation and the old handle is stale",
+      "capacity": 3,
+      "ops": [
+        { "op": "allocate", "value": 1, "as": "a", "expect": { "handle": { "index": 0, "generation": 0 } } },
+        { "op": "allocate", "value": 2, "as": "b", "expect": { "handle": { "index": 1, "generation": 0 } } },
+        { "op": "free", "handle": "a", "expect": { "ok": true } },
+        { "op": "allocate", "value": 3, "as": "c", "expect": { "handle": { "index": 0, "generation": 1 } } },
+        { "op": "get", "handle": "a", "expect": { "error": "Stale" } },
+        { "op": "get", "handle": "c", "expect": { "value": 3 } },
+        { "op": "get", "handle": "b", "expect": { "value": 2 } }
+      ]
+    },
+    {
+      "name": "free list is last in, first out",
+      "capacity": 3,
+      "ops": [
+        { "op": "allocate", "value": 1, "as": "x", "expect": { "handle": { "index": 0, "generation": 0 } } },
+        { "op": "allocate", "value": 2, "as": "y", "expect": { "handle": { "index": 1, "generation": 0 } } },
+        { "op": "allocate", "value": 3, "as": "z", "expect": { "handle": { "index": 2, "generation": 0 } } },
+        { "op": "free", "handle": "x", "expect": { "ok": true } },
+        { "op": "free", "handle": "y", "expect": { "ok": true } },
+        { "op": "allocate", "value": 4, "expect": { "handle": { "index": 1, "generation": 1 } } },
+        { "op": "allocate", "value": 5, "expect": { "handle": { "index": 0, "generation": 1 } } },
+        { "op": "count", "expect": { "value": 3 } }
+      ]
+    },
+    {
+      "name": "double free is stale",
+      "capacity": 2,
+      "ops": [
+        { "op": "allocate", "value": 7, "as": "a", "expect": { "handle": { "index": 0, "generation": 0 } } },
+        { "op": "free", "handle": "a", "expect": { "ok": true } },
+        { "op": "free", "handle": "a", "expect": { "error": "Stale" } },
+        { "op": "count", "expect": { "value": 0 } }
+      ]
+    },
+    {
+      "name": "out of range index is an invalid handle",
+      "capacity": 3,
+      "ops": [
+        { "op": "get", "handle": { "index": 3, "generation": 0 }, "expect": { "error": "InvalidHandle" } },
+        { "op": "free", "handle": { "index": 3, "generation": 0 }, "expect": { "error": "InvalidHandle" } },
+        { "op": "get", "handle": { "index": 0, "generation": 0 }, "expect": { "error": "Stale" } }
+      ]
+    },
+    {
+      "name": "set and get, and set on a freed handle",
+      "capacity": 2,
+      "ops": [
+        { "op": "allocate", "value": 5, "as": "a", "expect": { "handle": { "index": 0, "generation": 0 } } },
+        { "op": "set", "handle": "a", "value": 9, "expect": { "ok": true } },
+        { "op": "get", "handle": "a", "expect": { "value": 9 } },
+        { "op": "free", "handle": "a", "expect": { "ok": true } },
+        { "op": "set", "handle": "a", "value": 1, "expect": { "error": "Stale" } }
+      ]
+    },
+    {
+      "name": "reset invalidates every handle and restores slot order",
+      "capacity": 2,
+      "ops": [
+        { "op": "allocate", "value": 1, "as": "a", "expect": { "handle": { "index": 0, "generation": 0 } } },
+        { "op": "allocate", "value": 2, "as": "b", "expect": { "handle": { "index": 1, "generation": 0 } } },
+        { "op": "reset", "expect": { "ok": true } },
+        { "op": "count", "expect": { "value": 0 } },
+        { "op": "get", "handle": "a", "expect": { "error": "Stale" } },
+        { "op": "allocate", "value": 7, "expect": { "handle": { "index": 0, "generation": 1 } } },
+        { "op": "allocate", "value": 8, "expect": { "handle": { "index": 1, "generation": 1 } } }
+      ]
+    },
+    {
+      "name": "zero capacity is rejected at creation",
+      "capacity": 0,
+      "create_error": "InvalidArgument"
+    }
+  ]
+}
