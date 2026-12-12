@@ -1,5 +1,10 @@
 # Swift itself, and where Terasering fits
 
+Terasering is built on Swift's ownership work (`~Copyable`, `~Escapable`, `Span`, lifetime dependencies) and would
+not exist without it. It is a small addition for one narrow need, not an alternative to the standard library: when
+Swift offers a tool that fits, use that tool. When we find a compiler problem, we report it to the Swift project with
+a reproduction that uses no library code.
+
 What the Swift toolchain offers for memory control, what it has decided not to offer, and what that means for this
 library. Labels: Measured (run here), Assessment (judgment), Hypothesis (not checked). Sources were read on
 2026-12-12; Swift Evolution moves, so check a status before relying on it.
@@ -18,14 +23,14 @@ library. Labels: Measured (run here), Assessment (judgment), Hypothesis (not che
 - The ownership features Terasering itself is built on: `~Copyable`, `~Escapable`, `Span`, `MutableSpan`,
   `InlineArray`, lifetime dependencies and strict memory safety.
 
-## What Swift decided not to add
+## Allocators and memory safety
 
-SE-0527 considered a generic `Allocator` parameter for its containers and rejected it, among other reasons because
-"allocators traffic in unsafe pointers -- they would be a very prominent plot hole in Swift's memory safety story."
-No allocator work is listed in its future directions, and no arena pitch was found on the Swift Forums in 2026.
+SE-0527 considered a generic `Allocator` parameter for its containers and chose not to add one, among other reasons
+because "allocators traffic in unsafe pointers -- they would be a very prominent plot hole in Swift's memory safety
+story." No allocator work is listed in its future directions, and no arena pitch was found on the Swift Forums in 2026.
 
-Terasering answers the same concern differently: safe mode hands out `ArenaSpan` views that the compiler checks, not
-pointers ([SAFETY.md](SAFETY.md)). Unsafe mode exists, is marked `@unsafe`, and is opt in.
+Terasering follows the same priority: safe mode hands out `ArenaSpan` views that the compiler checks, not pointers
+([SAFETY.md](SAFETY.md)). Unsafe mode exists, is marked `@unsafe`, and is opt in.
 
 ## When to use which
 
@@ -43,8 +48,8 @@ arena ([RESULTS.md](RESULTS.md), section 12).
 ## If Swift adds an arena
 
 Assessment: unlikely in the standard library within a few years, given the allocator decision above. If it happens,
-Terasering will be compared with it under the same benchmarks and checks, and then either wrap it or publish a
-migration guide. Public APIs stay close to `Span` and `MutableSpan` so that such a move is a type change.
+that is a good outcome: Terasering will be compared with it under the same benchmarks and checks, and then either
+build on it or recommend it with a migration guide. Public APIs stay close to `Span` and `MutableSpan` so that such a move is a type change.
 
 ## Embedded and 32-bit
 

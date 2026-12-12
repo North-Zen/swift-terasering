@@ -41,14 +41,15 @@ error). Check it in CI, for example `! grep -rn "@preconcurrency import Teraseri
 every allocation; that is not done (Assessment: it would trade the main purpose of the library for code that opted out
 of the compiler's checks).
 
-### Known hole in Swift itself
+### Open issue in the current Swift compiler
 
 Measured, Swift 6.2.4 and 6.4.3. An actor (or a global actor) that passes its stored
 `Arena` or `Pool` as an argument to an `async` function, and replaces or destroys it in another call while that
 function waits, makes the function use freed memory. This is not specific to Terasering: the same happens with any
 noncopyable type that owns memory, with no library involved (Measured; RESULTS.md, section 12). Swift checks
 conflicting accesses at run time per task, so the second task does not see the first task's borrow. A library cannot
-count borrows, so it cannot close this (Assessment: Swift has no hook where a borrow starts or ends). **Rule: never pass an arena or a pool that an actor or a global stores to an
+count borrows, so a fix belongs in the compiler (Assessment: a library sees no point where a borrow starts or
+ends). We report such cases to the Swift project with a reproduction that uses no library code. **Rule: never pass an arena or a pool that an actor or a global stores to an
 `async` function, and never call an `async` method of your own on it.** Call its methods inside the actor's own synchronous code, or take it out into a local first
 ([USAGE.md](USAGE.md), "Where the arena lives"). `scripts/compile-checks/known-hole-borrowed-*` record the case; they fail once the compiler starts
 refusing it.
