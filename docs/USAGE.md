@@ -166,6 +166,14 @@ Operations use typed `throws`. `Arena` throws `ArenaError` (`invalidArgument`, `
 `PoolError` (`invalidArgument`, `outOfMemory`, `full`, `invalidHandle`, `stale`). These are the error names of the
 specification, and the set is closed: a new case would be a new major version. A failed call changes no state.
 
+## Changed in 0.5.0
+
+- Swift 6.4 or newer is required. Older toolchains refuse the package.
+- `InlineArray` is `FullyInhabited` through the library when its element is. Remove a conformance you wrote yourself;
+  the compiler reports it as redundant.
+- An `InlineArray` of 4 GiB or more is refused by `allocate` with `invalidArgument`.
+- The live-span checks and the `ArenaSpan` index checks also stop the program in a build with `-Ounchecked`.
+
 ## Changed in 0.4.0
 
 - `allocate(_:count:)` and `allocateBytes(byteCount:alignment:)` return `ArenaSpan<Element>` instead of
