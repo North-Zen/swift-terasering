@@ -11,8 +11,9 @@
 /// Not covered: an actor that passes its stored arena to an `async` function and replaces it during that function's
 /// `await`, while the function holds no span. That needs a compiler change (docs/SAFETY.md, "Open issue in the current Swift compiler").
 ///
-/// The checks are `precondition`s: a build with `-Ounchecked` removes them, and with them this protection and the
-/// index checks.
+/// These checks, and the index checks of the subscript, stay in a build with `-Ounchecked` (they do not use
+/// `precondition`). The index checks of the standard `Span` and `MutableSpan` that `span` and `mutableSpan` return are
+/// the standard library's own, and `-Ounchecked` removes those.
 ///
 /// Read the values with the subscript (writing needs a `var`), or borrow a standard `MutableSpan` (`mutableSpan`) or
 /// `Span` (`span`) for code that takes those. A borrowed view cannot outlive the `ArenaSpan`, and a write cannot
@@ -48,11 +49,11 @@
     /// The value at `index`. Traps if `index` is not in `indices`.
     @inlinable public subscript(index: Int) -> Element {
         get {
-            precondition(UInt(bitPattern: index) < UInt(bitPattern: count), "index out of range")
+            if UInt(bitPattern: index) >= UInt(bitPattern: count) { teraseringTrap("index out of range") }
             return unsafe start[index]
         }
         @_lifetime(self: copy self) mutating set {
-            precondition(UInt(bitPattern: index) < UInt(bitPattern: count), "index out of range")
+            if UInt(bitPattern: index) >= UInt(bitPattern: count) { teraseringTrap("index out of range") }
             unsafe start[index] = newValue
         }
     }

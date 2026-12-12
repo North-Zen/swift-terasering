@@ -494,6 +494,50 @@ container: AddressSanitizer with 77 tests, zero reference counting check and 28 
 tests of debug assertions are debug only). Mutants of the two new checks (in `reset()` and in `deinit`): each made its
 signal-based test fail.
 
+## 13. Swift 6.4 minimum, checks that survive -Ounchecked, and the InlineArray size check (0.5.0, 2026-12-12)
+
+**Checks under -Ounchecked (Measured, Swift 6.4.3, macOS arm64 and Linux aarch64 container).** Two new compile checks
+are built with `-Xswiftc -Ounchecked`, which applies to every module, the library included:
+`trap-ounchecked-index` (an index past an `ArenaSpan`) and `trap-ounchecked-global-reentrancy` (a `reset()` of a
+`@MainActor` arena while another task's span is alive). Both trap (status 133 on arm64). Mutants that put back the
+`precondition`: the index program printed "read past the span: 0" with status 0, and the reentrancy program printed
+"first span read back: 99", the byte another allocation wrote after the reset. So before this change, `-Ounchecked`
+removed both protections; now they stay, because the checks call `fatalError` through `teraseringTrap`.
+
+**InlineArray of 4 GiB or more (Measured, Swift 6.4.3 on macOS).** A probe printed, for
+`W = InlineArray<536870912, UInt64>` (4 GiB) and `N = InlineArray<1, W>`:
+
+| Build | `MemoryLayout<W>.size` written for the concrete type | the same read in generic code | `W.hasValidLayout` |
+| :-- | --: | --: | :-- |
+| debug | 0 | 4294967296 | true |
+| release | 0 | 0 | false |
+
+`Arena.allocate` reads the size in the same place as `hasValidLayout`, so the two always agree: in release the type is
+refused (`invalidArgument`); in debug the size is right and a request that large does not fit (`full`). The
+`ok-huge-inline-array-refused` check (release) prints "huge refused, wrapped refused, small 4 values sum 10". Mutant:
+with the size comparison replaced by `true`, it printed "huge ACCEPTED, wrapped ACCEPTED". The tests
+`InlineArrayLayoutTests` run in debug and release in CI.
+
+**Cost of the change (Measured, Linux aarch64 container on an Apple M1, Swift 6.4.3, Mac on battery with Low Power
+Mode off; the section 9 benchmark, 100000000 iterations, both builds made in the same container and run alternately,
+7 rounds, mean).** A is `main` at 0.4.0 plus documentation, B is this change.
+
+| Variant | A (0.4.0) | B (0.5.0 change) |
+| :-- | --: | --: |
+| `scratch-terasering-safe` | 0.813 ns | 0.815 ns |
+| `scratch-terasering-unsafe` | 0.836 ns | 0.837 ns |
+| `handles-terasering-pool` | 2.530 ns | 2.522 ns |
+
+No difference beyond the run-to-run spread; checksums right in both. The unsafe loop of 0.4.0 took 0.99 ns on Swift
+6.2.4 (section 12) and 0.84 ns here on 6.4.3; the toolchain and the power state both differ, so this is not a
+measured effect of the toolchain.
+
+**Verification (Measured, 2026-12-12).** `scripts/verify.sh --linux`: PASS (no dashes, hook tests, 79 tests on macOS
+with Swift 6.4.3, 7 doc examples, and in a `swift:6.4.3` container: AddressSanitizer, zero reference counting check,
+31 compile checks, 60 second fuzz run). Release tests on macOS: 75. `Lifetimes` is still an experimental feature in
+6.4.3: without `.enableExperimentalFeature("Lifetimes")` the library does not build ("a method cannot return a
+~Escapable result").
+
 ## Not shown
 
 - Platforms examined: aarch64 Linux, x86_64 Linux and arm64 macOS. Not examined: Windows (unsupported), Android and WASI (the platform import exists, but nothing was built or run there), 32-bit targets. Swift 6.4.3 was tested for tests, call counts and disassembly, not for timing or perf. Timing and perf were measured on aarch64 only.

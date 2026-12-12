@@ -16,12 +16,13 @@ no reference counting in the loops, typed errors, and release at a known point. 
 
 <!-- compile: manifest -->
 ```swift
-.package(url: "https://github.com/North-Zen/swift-terasering.git", from: "0.4.0"),
+.package(url: "https://github.com/North-Zen/swift-terasering.git", .upToNextMinor(from: "0.4.0")),
 // then, in a target:
 .product(name: "Terasering", package: "swift-terasering"),
 ```
 
-Swift 6.2 or newer, Swift 6 language mode. macOS 15+ and Linux are tested.
+Swift 6.4 or newer, Swift 6 language mode. macOS 15+ and Linux are tested. Before 1.0.0 a minor version may break the
+API, so `.upToNextMinor` keeps you on one minor version until you choose to move.
 
 ## Arena, safe mode
 

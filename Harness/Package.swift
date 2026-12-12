@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 
 // Measurement harness for the zero-ARC check. Kept out of the library package so that users of Terasering

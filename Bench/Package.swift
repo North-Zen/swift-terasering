@@ -1,4 +1,4 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 
 // Baseline benchmark: the same work done with Terasering and with the usual alternatives. Kept out of the library

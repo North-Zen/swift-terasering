@@ -66,7 +66,7 @@
     }
 
     deinit {
-        precondition(unsafe liveSpans.pointee == 0, "Arena ended while an ArenaSpan from it is alive")
+        if unsafe liveSpans.pointee != 0 { teraseringTrap("Arena ended while an ArenaSpan from it is alive") }
         unsafe Block.release(base)
     }
 
@@ -93,11 +93,12 @@
     /// pointer, whose bytes could be invalid).
     /// The span borrows the arena: `reset()` and the end of the arena's life cannot happen while it is alive (refused
     /// by the compiler where it can see it, a trap otherwise).
-    /// - Throws: `invalidArgument` if `count` is not greater than 0 or the alignment of `T` is above 16 (the current
-    ///   limit); `full` if the request does not fit or its size overflows. A failed call leaves `used` unchanged.
+    /// - Throws: `invalidArgument` if `count` is not greater than 0, the alignment of `T` is above 16 (the current
+    ///   limit), or the compiler's size of `T` is known to be wrong (`FullyInhabited.hasValidLayout`); `full` if the
+    ///   request does not fit or its size overflows. A failed call leaves `used` unchanged.
     @_lifetime(borrow self)
     @inlinable public func allocate<T: FullyInhabited>(_ type: T.Type, count: Int) throws(ArenaError) -> ArenaSpan<T> {
-        guard count > 0 else { throw .invalidArgument }
+        guard count > 0, T.hasValidLayout else { throw .invalidArgument }
         let (size, overflow) = MemoryLayout<T>.stride.multipliedReportingOverflow(by: count)
         guard !overflow else { throw .full }
         let start = try bump(size: size, align: MemoryLayout<T>.alignment)
@@ -132,7 +133,7 @@
     /// contents are unspecified. Traps if an `ArenaSpan` from this arena is alive (where the compiler can see that,
     /// for an arena in a local variable or a parameter, it rejects the call instead).
     @inlinable public mutating func reset() {
-        precondition(unsafe liveSpans.pointee == 0, "Arena.reset() while an ArenaSpan from it is alive")
+        if unsafe liveSpans.pointee != 0 { teraseringTrap("Arena.reset() while an ArenaSpan from it is alive") }
         unsafe cursor.pointee = 0
     }
 

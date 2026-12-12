@@ -10,6 +10,8 @@
 # (status 132 or 133: SIGILL on x86_64, SIGTRAP on arm64, which is what a failed precondition raises), and must not
 # print the text. Each run is limited to 60 seconds where `timeout` exists (used by the trap-* snippets: cases the compiler cannot see, where the run-time check must stop the
 # program before a span reads another allocation's bytes). Works on macOS and Linux.
+# A line "// build-flags: <flags>" among the first four lines is passed to `swift build` (for example
+# "-Xswiftc -Ounchecked", which then applies to every module, the library included).
 # Usage: check-safety-compile.sh [repo-root]
 ROOT=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 WORK=$(mktemp -d)
@@ -17,6 +19,7 @@ FAILED=0
 ESC=$(printf '\033')
 # Runs a built snippet, with a time limit where the system has `timeout` (Linux; macOS has none by default).
 runsnippet() { if command -v timeout >/dev/null 2>&1; then timeout 60 "$1"; else "$1"; fi; }
+. "$(cd "$(dirname "$0")" && pwd)/use-swift-6.4.sh"
 swift --version 2>&1 | head -1
 for f in "$ROOT"/scripts/compile-checks/*.swift; do
   name=$(basename "$f" .swift)
@@ -28,8 +31,9 @@ for f in "$ROOT"/scripts/compile-checks/*.swift; do
   # with warnings as errors, so that an unacknowledged unsafe call fails the build.
   SETTINGS=""
   if sed -n 2p "$f" | grep -q '^// strict-memory-safety'; then SETTINGS=', swiftSettings: [.strictMemorySafety(), .treatAllWarnings(as: .error)]'; fi
+  FLAGS=$(sed -n 1,4p "$f" | sed -n 's|^// build-flags: ||p')
   cat > "$d/Package.swift" <<PKG
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 let package = Package(
     name: "Snippet",
@@ -39,7 +43,7 @@ let package = Package(
     swiftLanguageModes: [.v6]
 )
 PKG
-  (cd "$d" && swift build -c release --scratch-path "$WORK/build-$name" > "$d/raw.log" 2>&1); status=$?
+  (cd "$d" && swift build -c release $FLAGS --scratch-path "$WORK/build-$name" > "$d/raw.log" 2>&1); status=$?
   # Swift 6.4 colors its diagnostics; remove the color codes so that the patterns below see plain text.
   sed "s/$ESC\[[0-9;]*m//g" "$d/raw.log" > "$d/out.log"
   case "$want" in

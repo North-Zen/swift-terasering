@@ -9,6 +9,7 @@ WORK=$(mktemp -d)
 FAILED=0
 COUNT=0
 ESC=$(printf '\033')
+. "$(cd "$(dirname "$0")" && pwd)/use-swift-6.4.sh"
 swift --version 2>&1 | head -1
 for doc in README.md docs/USAGE.md; do
   # Split the marked blocks into numbered files: WORK/<doc>-<n>.<kind>
@@ -38,7 +39,7 @@ for f in "$WORK"/*.swift; do
   mkdir -p "$d/Sources/Example"
   cp "$f" "$d/Sources/Example/main.swift"
   cat > "$d/Package.swift" <<PKG
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 let package = Package(
     name: "Example",

@@ -10,10 +10,10 @@ implements it, and changes to the meaning of an operation belong in the specific
 
 - `./scripts/test.sh` (or `swift test`): unit tests, model-based tests and the conformance test over `vectors/`.
 - Linux, from the repository root, with a Swift container image:
-  `podman run --rm -v "$PWD":/src:ro swift:6.2 sh /src/scripts/asan-linux.sh`
-  `podman run --rm -v "$PWD":/src:ro swift:6.2 sh /src/scripts/check-zero-arc.sh`
-  `podman run --rm -v "$PWD":/src:ro swift:6.2 sh /src/scripts/check-safety-compile.sh`
-  `podman run --rm -v "$PWD":/src:ro swift:6.2 sh /src/scripts/bench-linux.sh` (baseline benchmark, about 5 minutes, prints BENCH VALID or BENCH INVALID)
+  `podman run --rm -v "$PWD":/src:ro swift:6.4.3 sh /src/scripts/asan-linux.sh`
+  `podman run --rm -v "$PWD":/src:ro swift:6.4.3 sh /src/scripts/check-zero-arc.sh`
+  `podman run --rm -v "$PWD":/src:ro swift:6.4.3 sh /src/scripts/check-safety-compile.sh`
+  `podman run --rm -v "$PWD":/src:ro swift:6.4.3 sh /src/scripts/bench-linux.sh` (baseline benchmark, about 5 minutes, prints BENCH VALID or BENCH INVALID)
   The second one fails if the hot path starts to reference count or allocate (in either mode). The third checks what the
   compiler must accept and refuse for safe mode and for moving types between tasks (it also runs on macOS).
 
