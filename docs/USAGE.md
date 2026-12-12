@@ -172,6 +172,13 @@ Operations use typed `throws`. `Arena` throws `ArenaError` (`invalidArgument`, `
 `PoolError` (`invalidArgument`, `outOfMemory`, `full`, `invalidHandle`, `stale`). These are the error names of the
 specification, and the set is closed: a new case would be a new major version. A failed call changes no state.
 
+## Changed in 0.5.1
+
+- Code in Swift 5 language mode no longer compiles against `Arena`, `Pool` and `ArenaSpan` (it never had the
+  guarantees). Swift 6 mode code is not affected.
+- New command plugin: `swift package terasering-check` fails on `@preconcurrency import Terasering` (see "Build
+  settings that the guarantees need").
+
 ## Changed in 0.5.0
 
 - Swift 6.4 or newer is required. Older toolchains refuse the package.
