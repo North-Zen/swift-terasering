@@ -9,7 +9,7 @@
 ///   does not see that case.
 ///
 /// Not covered: an actor that passes its stored arena to an `async` function and replaces it during that function's
-/// `await`, while the function holds no span. That is a hole in Swift itself (README, "Known hole in Swift itself").
+/// `await`, while the function holds no span. That is a hole in Swift itself (docs/SAFETY.md, "Known hole in Swift itself").
 ///
 /// The checks are `precondition`s: a build with `-Ounchecked` removes them, and with them this protection and the
 /// index checks.

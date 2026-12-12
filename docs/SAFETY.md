@@ -1,0 +1,84 @@
+# Safety
+
+What safe mode and unsafe mode promise, how that is enforced, the conditions the promises need, and the holes
+that are known. Every claim is labeled Measured, Hypothesis or Assessment; the measurements are in
+[RESULTS.md](RESULTS.md).
+
+## Two modes
+
+**Safe mode** (the default way to use `Arena`). `arena.allocate(UInt64.self, count: 4)` returns an `ArenaSpan`: a
+noncopyable view of 4 values that borrows the arena, with checked indices. A span cannot be used after `reset()` and
+cannot outlive the arena. Two layers enforce that:
+- **The compiler**, where it can see it (an arena in a local variable, or a parameter whose argument is a local).
+  Measured by
+  `scripts/check-safety-compile.sh`, it rejects `reset()` while a span is alive, rejects returning a span from a
+  function, and rejects keeping a borrowed `MutableSpan` past its `ArenaSpan`.
+- **A run-time check** for an arena stored in an actor or a global (Measured: the `trap-*` checks and the tests
+  `reentrantResetStops` and `reentrantReplacementStops`). The arena's block counts the spans that are alive;
+  `reset()` and the end of the arena's life stop the program (a trap) while the count is not 0. This covers another
+  call that runs during an `await` while a span is alive: the compiler accepts that code, and
+  before 0.4.0 the span then read another allocation's bytes (found 2026-12-11 by using the library in an actor based
+  gateway; [RESULTS.md](RESULTS.md) section 12). The checks `trap-actor-reentrancy` and
+  `trap-global-reentrancy` show that it now stops.
+
+The compiler also:
+- accepts several spans alive at the same time,
+- refuses a span from an arena stored in a class property,
+- rejects element types that have invalid bit patterns (`Bool`, enums, pointers), because the memory is not initialized and safe code can read it: typed allocation takes only `FullyInhabited` types (integers and floating point numbers, and your own types that you conform to it, which is a promise the compiler cannot check; never an `InlineArray` of 4 GiB or more, whose size Swift computes wrongly, see `known-hole-huge-inline-array`),
+- rejects using an `Arena` or a `Pool` after it was moved into a concurrent task (so one cannot be shared), and accepts the move itself,
+- rejects giving a `Pool<Int>` handle to a `Pool<Float>`.
+
+### Conditions for the guarantees
+
+Safe mode's promises hold for client code built in Swift 6 language mode (the
+default for a package with `swift-tools-version: 6.0` or later) that does not write `@preconcurrency import
+Terasering`. Either one switches off the compiler's refusal to share an `Arena` between threads (an error becomes a
+warning, or nothing), and two threads then allocate from the same cursor and update the same live-span count without
+synchronization: allocations overlap and the trap can be missed (Measured, Swift 6.2.4 and 6.4.3: 75 to 1959 spans per
+run saw another thread's writes; on 6.4.3 not even `.treatAllWarnings(as: .error)` turns the warning back into an
+error). Check it in CI, for example `! grep -rn "@preconcurrency import Terasering" Sources`. The check
+`known-hole-preconcurrency-import` records the case. Making the cursor and the count atomic would close it at a cost on
+every allocation; that is not done (Assessment: it would trade the main purpose of the library for code that opted out
+of the compiler's checks).
+
+### Known hole in Swift itself
+
+Measured, Swift 6.2.4 and 6.4.3. An actor (or a global actor) that passes its stored
+`Arena` or `Pool` as an argument to an `async` function, and replaces or destroys it in another call while that
+function waits, makes the function use freed memory. This is not specific to Terasering: the same happens with any
+noncopyable type that owns memory, with no library involved (Measured; RESULTS.md, section 12). Swift checks
+conflicting accesses at run time per task, so the second task does not see the first task's borrow. A library cannot
+count borrows, so it cannot close this (Assessment: Swift has no hook where a borrow starts or ends). **Rule: never pass an arena or a pool that an actor or a global stores to an
+`async` function, and never call an `async` method of your own on it.** Call its methods inside the actor's own synchronous code, or take it out into a local first
+([USAGE.md](USAGE.md), "Where the arena lives"). `scripts/compile-checks/known-hole-borrowed-*` record the case; they fail once the compiler starts
+refusing it.
+
+The run-time checks are `precondition`s: a build with `-Ounchecked` removes them, and with them the protection above
+and the index checks. Span indices are checked. Cost (Measured, [RESULTS.md](RESULTS.md) section 12, aarch64
+Linux): no reference counting and no allocation in the loops. In a loop that only allocates from the arena and resets
+it every iteration: safe mode 0.84 ns per iteration, unsafe mode 0.99 ns; unsafe mode pays about 0.16 ns per `reset()`
+for the live-span check (0.83 ns without it). Differences of this size in that benchmark also move with how the
+optimizer arranges the loop, so read them as "about 1 ns either way", not as a ranking. It is not zero extra work:
+each span access checks its index, and each span updates a count when it starts and ends.
+
+The library compiles without warnings under the compiler's strict memory safety mode, and its unsafe functions are
+marked `@unsafe`. Measured by `scripts/check-safety-compile.sh`: code built with strict memory safety uses safe mode
+without any `unsafe` marker, and is refused when it calls an unsafe function without one.
+
+**Unsafe mode.** `allocateOffset(byteCount:alignment:)` returns an offset and `unsafePointer(at:)` turns it into an
+address. The offset is checked only by a debug assertion. An offset used after `reset`, or outside the block, is the
+caller's error. `Pool.unsafeGet(at:)` and `unsafeSet(at:to:)` skip the occupancy and generation checks.
+
+`Pool` has one mode: its checked API returns values, never pointers, so a stale or invalid handle is an error, not a
+memory access.
+
+## What it does not provide
+
+- Zeroing or initialization of memory. `Arena` memory is whatever the block contained.
+- Destruction of elements. `Pool<Element>` requires `BitwiseCopyable`: plain bytes, no references.
+- Protection against using an arena offset after `reset` (unsafe mode only; safe mode spans are protected by the
+  compiler, or by a trap where the compiler cannot see it).
+- Locking. `Arena` and `Pool` have no synchronization. They are not `Sendable`, so the compiler stops you from sharing one between concurrent tasks, but nothing makes concurrent access to a shared one safe (see "Conditions for the guarantees").
+- Growth. Capacity is fixed at creation.
+- Generation wrap: a pool handle can name another value only after the 32-bit generation of its slot wraps,
+  after 4294967296 frees of that single slot.

@@ -55,6 +55,8 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the doc example check compares the README version with the latest tag
       - name: Toolchain
         run: swift --version
       - name: Tests (debug)
@@ -63,6 +65,8 @@ jobs:
         run: swift test -c release -Xswiftc -enable-testing
       - name: Compile checks (what the compiler must accept and refuse)
         run: sh scripts/check-safety-compile.sh
+      - name: Code examples in README.md and docs/USAGE.md build and run
+        run: sh scripts/check-doc-examples.sh
 
   api:
     name: Public API changes since the last tag (report only before 1.0.0)

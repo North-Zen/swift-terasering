@@ -5,7 +5,7 @@
 // truthful (every bit pattern of integers is valid), so the arena hands out an 8 byte region that the subscript then
 // indexes far past (AddressSanitizer: heap-buffer-overflow). Rule: never conform an InlineArray of 4 GiB or more, or a
 // type that contains one, to FullyInhabited. Only built here, not run. If the compiler starts to refuse it, or the
-// size becomes right, update FullyInhabited.swift, README, USAGE and STABILITY.
+// size becomes right, update FullyInhabited.swift, docs/SAFETY.md, USAGE and STABILITY.
 import Terasering
 
 @available(macOS 26.0, *)
