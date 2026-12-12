@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs inside a swift:6.2 container, repository mounted at /src. Wall time of the HotLoop harness, 3 runs.
+# Runs inside a swift:6.4.3 container, repository mounted at /src. Wall time of the HotLoop harness, 3 runs.
 # Indicative only: shared VM, no CPU pinning.
 set -eu
 cd /src/Harness

@@ -22,10 +22,33 @@
 ///
 ///     extension SIMD4: @retroactive FullyInhabited where Scalar == Float {}
 ///
-/// Never conform an `InlineArray` of 4 GiB or more, or a type that contains one. Swift (6.2.4 and 6.4.3) computes
-/// the size of such a type modulo 2^32, so the arena reserves a few bytes while the type's subscript indexes far past
-/// them (Measured: heap-buffer-overflow; `scripts/compile-checks/known-hole-huge-inline-array.swift`).
-public protocol FullyInhabited: BitwiseCopyable {}
+/// `InlineArray` conforms when its element does; the library provides that conformance, so do not write your own.
+/// The current Swift compiler (6.2.4 and 6.4.3) computes the size of an `InlineArray` of 4 GiB or more modulo 2^32.
+/// The library's conformance checks the size (`hasValidLayout`), and `allocate` throws `invalidArgument` for such a
+/// type instead of handing out a region that is too small (Measured: `ok-huge-inline-array-refused`). A struct of your
+/// own that contains such an array is not checked: never conform one.
+public protocol FullyInhabited: BitwiseCopyable {
+    /// False when the compiler's size for this type is known to be wrong, so `allocate` must refuse it. The default
+    /// is true; only the library's `InlineArray` conformance computes it. Do not implement it yourself.
+    static var hasValidLayout: Bool { get }
+}
+
+extension FullyInhabited {
+    @inlinable public static var hasValidLayout: Bool { true }
+}
+
+/// An `InlineArray` of fully inhabited values is fully inhabited, if the compiler computed its size right.
+@available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *)
+extension InlineArray: FullyInhabited where Element: FullyInhabited {
+    /// True when the size is `count` times the element's stride. The current Swift compiler computes the size of an
+    /// `InlineArray` of 4 GiB or more modulo 2^32, and then this is false.
+    @inlinable public static var hasValidLayout: Bool {
+        guard Element.hasValidLayout else { return false }
+        guard Self.count > 0 else { return true }
+        let (bytes, overflow) = MemoryLayout<Element>.stride.multipliedReportingOverflow(by: Self.count)
+        return !overflow && bytes == MemoryLayout<Self>.stride
+    }
+}
 
 extension Int8: FullyInhabited {}
 extension Int16: FullyInhabited {}

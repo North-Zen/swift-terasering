@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs inside a Linux swift:6.2 container, from the repository root (mounted at /src).
+# Runs inside a Linux swift:6.4.3 container, from the repository root (mounted at /src).
 # Builds the HotLoop harness in release mode, counts runtime calls with an LD_PRELOAD shim for 1 and
 # 100000 iterations, and prints the disassembly of the hot function.
 set -eu

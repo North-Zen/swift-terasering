@@ -38,6 +38,6 @@ run 0 "log with author filter"     'git log --format=%an'
 run 0 "rm scratch dir"             'rm -rf /private/tmp/claude-501/neg'
 run 0 "rm single file"             'rm -f build.log'
 run 0 "swift test"                 './scripts/test.sh'
-run 0 "podman run"                 'podman run --rm -v "$PWD":/src:ro swift:6.2 sh /src/scripts/check-zero-arc.sh'
+run 0 "podman run"                 'podman run --rm -v "$PWD":/src:ro swift:6.4.3 sh /src/scripts/check-zero-arc.sh'
 run 0 "grep for flag text"         'grep -n force README.md'
 [ "$fail" -eq 0 ] && echo "all hook cases pass" || { echo "hook test FAILED"; exit 1; }

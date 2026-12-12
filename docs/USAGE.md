@@ -49,8 +49,10 @@ from another module, such as a SIMD vector, needs `@retroactive`:
 extension SIMD4: @retroactive FullyInhabited where Scalar == Float {}
 ```
 
-Never conform an `InlineArray` of 4 GiB or more (or a type that contains one): Swift 6.2.4 and 6.4.3 compute its size
-modulo 2^32, so the arena would hand out a few bytes that the type's subscript indexes far past (Measured).
+`InlineArray` is `FullyInhabited` when its element is; the library provides that conformance (since 0.5.0), so do not
+write your own. The current Swift compiler computes the size of an `InlineArray` of 4 GiB or more modulo 2^32; the
+library checks the size and `allocate` throws `invalidArgument` for such a type (Measured:
+`ok-huge-inline-array-refused`). A struct of your own that contains such an array is not checked: never conform one.
 
 For other types use `allocateBytes(byteCount:alignment:)` and build the value yourself, or use unsafe mode.
 

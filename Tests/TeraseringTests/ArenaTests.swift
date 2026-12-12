@@ -176,3 +176,52 @@ private func expectError<T: ~Copyable>(
         }
     }
 }
+
+/// The library's `InlineArray` conformance checks the size the compiler computed (0.5.0). The current compiler
+/// computes the size of an `InlineArray` of 4 GiB or more modulo 2^32; `allocate` must refuse such a type.
+@Suite struct InlineArrayLayoutTests {
+    /// The stride as generic code sees it, which is what `Arena.allocate` uses.
+    func genericStride<T: FullyInhabited>(_: T.Type) -> Int { MemoryLayout<T>.stride }
+
+    @available(macOS 26, *)
+    @Test func normalInlineArraysAreAccepted() throws {
+        #expect(InlineArray<4, UInt32>.hasValidLayout)
+        #expect(InlineArray<3, InlineArray<5, UInt8>>.hasValidLayout)
+        #expect(InlineArray<0, UInt64>.hasValidLayout)
+        #expect(UInt64.hasValidLayout)
+        var arena = try Arena(capacity: 256)
+        do {
+            var span = try arena.allocate(InlineArray<4, UInt32>.self, count: 3)
+            span[2] = [5, 6, 7, 8]
+            let last = span[2][3]
+            #expect(last == 8)
+        }
+        #expect(arena.used == 48)
+        arena.reset()
+    }
+
+    /// Where the size is wrong depends on the build (Measured, Swift 6.4.3 on macOS): in a debug build a size written
+    /// for the concrete type is wrong (0) while generic code, which reads the type's metadata, gets 4 GiB; in a
+    /// release build both are wrong. `allocate` and `hasValidLayout` always see the same size, so the arena never
+    /// hands out a region smaller than the array: the check refuses the type (`invalidArgument`), or the right size
+    /// does not fit (`full`). Sizes here are therefore read generically, as the library reads them. CI runs this test
+    /// in both modes.
+    @available(macOS 26, *)
+    @Test func wrappedSizesAreNeverHandedOut() throws {
+        typealias Wrapped = InlineArray<536870912, UInt64>          // 4 GiB; size 0 when it wraps
+        typealias Nested = InlineArray<1, Wrapped>
+        let fourGiB = 536870912 * 8
+        #expect(!Wrapped.hasValidLayout || genericStride(Wrapped.self) == fourGiB)
+        #expect(!Nested.hasValidLayout || genericStride(Nested.self) == fourGiB)
+        // 2305843009213693953 * 8 overflows Int, so this one is refused in every build.
+        #expect(!InlineArray<2305843009213693953, UInt64>.hasValidLayout)
+        let arena = try Arena(capacity: 64)
+        var got: ArenaError? = nil
+        do { _ = try arena.allocate(Wrapped.self, count: 1) } catch { got = error }
+        #expect(got == .invalidArgument || got == .full)
+        got = nil
+        do { _ = try arena.allocate(Nested.self, count: 1) } catch { got = error }
+        #expect(got == .invalidArgument || got == .full)
+        #expect(arena.used == 0)
+    }
+}

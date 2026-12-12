@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        swift: ["6.2", "6.4.3"]
+        swift: ["6.4.3"]   # the minimum since 0.5.0 is Swift 6.4
         arch: [x86_64, aarch64]
         include:
           - arch: x86_64
@@ -57,6 +57,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # the doc example check compares the README version with the latest tag
+      - name: Install Swift 6.4.3 (the runner's Xcode has an older Swift)
+        env:
+          V: "6.4.3"
+        run: |
+          curl -fsSLO "https://download.swift.org/swift-$V-release/xcode/swift-$V-RELEASE/swift-$V-RELEASE-osx.pkg"
+          # Install only a package signed by the Swift project.
+          pkgutil --check-signature "swift-$V-RELEASE-osx.pkg" | grep -q "Developer ID Installer: Swift Open Source (V9AUD2URP3)"
+          sudo installer -pkg "swift-$V-RELEASE-osx.pkg" -target /
+          echo "/Library/Developer/Toolchains/swift-$V-RELEASE.xctoolchain/usr/bin" >> "$GITHUB_PATH"
       - name: Toolchain
         run: swift --version
       - name: Tests (debug)
@@ -71,7 +80,7 @@ jobs:
   api:
     name: Public API changes since the last tag (report only before 1.0.0)
     runs-on: ubuntu-latest
-    container: swift:6.2
+    container: swift:6.4.3
     steps:
       - uses: actions/checkout@v4
         with:

@@ -24,7 +24,7 @@ cannot outlive the arena. Two layers enforce that:
 The compiler also:
 - accepts several spans alive at the same time,
 - refuses a span from an arena stored in a class property,
-- rejects element types that have invalid bit patterns (`Bool`, enums, pointers), because the memory is not initialized and safe code can read it: typed allocation takes only `FullyInhabited` types (integers and floating point numbers, and your own types that you conform to it, which is a promise the compiler cannot check; never an `InlineArray` of 4 GiB or more, whose size Swift computes wrongly, see `known-hole-huge-inline-array`),
+- rejects element types that have invalid bit patterns (`Bool`, enums, pointers), because the memory is not initialized and safe code can read it: typed allocation takes only `FullyInhabited` types (integers and floating point numbers, and your own types that you conform to it, which is a promise the compiler cannot check; `InlineArray` conforms through the library, which refuses one of 4 GiB or more because the current compiler computes its size modulo 2^32, see `ok-huge-inline-array-refused`; a struct of your own that contains such an array is not checked),
 - rejects using an `Arena` or a `Pool` after it was moved into a concurrent task (so one cannot be shared), and accepts the move itself,
 - rejects giving a `Pool<Int>` handle to a `Pool<Float>`.
 
@@ -54,8 +54,12 @@ ends). We report such cases to the Swift project with a reproduction that uses n
 ([USAGE.md](USAGE.md), "Where the arena lives"). `scripts/compile-checks/known-hole-borrowed-*` record the case; they fail once the compiler starts
 refusing it.
 
-The run-time checks are `precondition`s: a build with `-Ounchecked` removes them, and with them the protection above
-and the index checks. Span indices are checked. Cost (Measured, [RESULTS.md](RESULTS.md) section 12, aarch64
+The run-time checks (the live-span check and the `ArenaSpan` index checks) stay in a build with `-Ounchecked` since
+0.5.0: they call `fatalError` instead of `precondition`, which `-Ounchecked` removes (Measured: the
+`trap-ounchecked-*` checks, built with `-Xswiftc -Ounchecked` for every module; with `precondition` instead, the same
+programs read past a span and read another allocation's bytes after a `reset()`). The index checks of the standard
+`Span` and `MutableSpan` that `span` and `mutableSpan` return are the standard library's own, and `-Ounchecked`
+removes those. Span indices are checked. Cost (Measured, [RESULTS.md](RESULTS.md) section 12, aarch64
 Linux): no reference counting and no allocation in the loops. In a loop that only allocates from the arena and resets
 it every iteration: safe mode 0.84 ns per iteration, unsafe mode 0.99 ns; unsafe mode pays about 0.16 ns per `reset()`
 for the live-span check (0.83 ns without it). Differences of this size in that benchmark also move with how the

@@ -5,7 +5,37 @@ release is tagged. Before 1.0.0 the public API may change in any minor version.
 
 ## Unreleased
 
+### Changed (breaking)
+
+- The minimum is Swift 6.4 (`swift-tools-version: 6.4`); older toolchains refuse the package. CI runs Swift 6.4.3 on
+  Linux (x86_64, aarch64) and macOS (installed from swift.org, signature checked).
+- `FullyInhabited` has a requirement, `static var hasValidLayout: Bool`, with a default of `true`. Existing
+  conformances keep compiling.
+- The library conforms `InlineArray` to `FullyInhabited` when its element conforms. A client that wrote that
+  conformance itself must remove it.
+
+### Fixed
+
+- The run-time checks stay in a build with `-Ounchecked`: the live-span check of `reset()` and of the end of an
+  arena, and the `ArenaSpan` index checks, call `fatalError` instead of `precondition`. Measured: with `precondition`,
+  a program built with `-Xswiftc -Ounchecked` read past a span and read another allocation's bytes after a `reset()`;
+  now it traps (`trap-ounchecked-index`, `trap-ounchecked-global-reentrancy`).
+- `allocate` refuses an `InlineArray` of 4 GiB or more with `invalidArgument`. The current Swift compiler computes the
+  size of such a type modulo 2^32 in optimized code, and the arena handed out a region that small (Measured before:
+  heap-buffer-overflow). The check runs where `allocate` reads the size, so both always agree (in a debug build the
+  generic size was right, and the request is then refused as `full`). `known-hole-huge-inline-array` became
+  `ok-huge-inline-array-refused`.
+
+### Added
+
+- `scripts/use-swift-6.4.sh`, sourced by the test and check scripts: on a Mac whose default Swift is older, it puts a
+  Swift 6.4 toolchain from ~/Library/Developer/Toolchains or /Library/Developer/Toolchains first on PATH.
+- Compile checks accept a `// build-flags:` line, passed to `swift build`.
+
 ### Documentation
+
+- The README installs with `.upToNextMinor(from:)`: before 1.0.0 a minor version may break the API, and plain
+  `from:` would accept it.
 
 - README.md holds usage examples only. Explanations moved to docs/SAFETY.md (modes, conditions, known holes, limits),
   docs/PERFORMANCE.md (comparisons and cost) and docs/TESTING.md (evidence, tests, platforms).
