@@ -3,7 +3,9 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
-## Unreleased
+## 0.5.2 (2026-12-13)
+
+No change to the library code; documentation and benchmark only.
 
 ### Documentation
 
