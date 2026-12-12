@@ -3,6 +3,23 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
+## Unreleased
+
+### Fixed
+
+- A client in Swift 5 language mode no longer compiles against the library: `Arena`, `Pool` and `ArenaSpan` are
+  marked `@available(swift, introduced: 6.0)`. In that mode the compiler does not stop two threads from sharing an
+  arena or a pool, which the guarantees always required (docs/SAFETY.md, "Conditions for the guarantees"). Measured:
+  `fail-swift-5-language-mode`; without the attribute the same client compiled.
+
+### Added
+
+- Command plugin `terasering-check` (product `TeraseringCheck`): `swift package terasering-check` fails with the
+  file and line of every `@preconcurrency import Terasering` in the client package. The compiler accepts that import,
+  and it switches off the thread checks. Tested by `scripts/check-plugin.sh` (macOS and Linux, in CI).
+- Compile checks accept a `// swift-language-mode:` line.
+- `scripts/use-swift-6.4.sh` finds toolchains without a glob, so it also works when sourced from zsh.
+
 ## 0.5.0 (2026-12-12)
 
 ### Changed (breaking)

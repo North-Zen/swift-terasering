@@ -130,11 +130,17 @@ Unsafe mode works anywhere, under your own rules.
 
 Build the code that uses Terasering in Swift 6 language mode, and do not write `@preconcurrency import Terasering`.
 Swift 5 mode, or that import, lets two threads share an arena without an error, and then allocations can overlap
-(docs/SAFETY.md, "Conditions for the guarantees"). A line for CI:
+(docs/SAFETY.md, "Conditions for the guarantees").
+
+- Swift 5 mode: refused by the compiler since 0.5.1 ("'Arena' is unavailable in Swift: Terasering needs Swift 6
+  language mode").
+- The import: add the package's command plugin to CI. It checks every Swift file of your package:
 
 ```sh
-! grep -rn "@preconcurrency import Terasering" Sources
+swift package terasering-check
 ```
+
+It prints `terasering-check: PASS` or one error per import, with file and line, and then fails.
 
 ## Moving to another task
 

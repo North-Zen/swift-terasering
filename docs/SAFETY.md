@@ -36,8 +36,15 @@ Terasering`. Either one switches off the compiler's refusal to share an `Arena` 
 warning, or nothing), and two threads then allocate from the same cursor and update the same live-span count without
 synchronization: allocations overlap and the trap can be missed (Measured, Swift 6.2.4 and 6.4.3: 75 to 1959 spans per
 run saw another thread's writes; on 6.4.3 not even `.treatAllWarnings(as: .error)` turns the warning back into an
-error). Check it in CI, for example `! grep -rn "@preconcurrency import Terasering" Sources`. The check
-`known-hole-preconcurrency-import` records the case. Making the cursor and the count atomic would close it at a cost on
+error). Since 0.5.1 both are covered outside the library code:
+- Swift 5 language mode: `Arena`, `Pool` and `ArenaSpan` are unavailable there (`@available(swift, introduced: 6.0)`),
+  so such a client does not compile (Measured: `fail-swift-5-language-mode`; without the attribute the same client
+  compiled).
+- `@preconcurrency import Terasering`: the compiler accepts it and the library cannot see it, so the package ships a
+  command plugin. Run `swift package terasering-check` in CI: it fails with the file and line of every such import
+  (Measured: `scripts/check-plugin.sh`, on macOS and Linux). `known-hole-preconcurrency-import` records that the
+  compiler still accepts the import.
+ Making the cursor and the count atomic would close it at a cost on
 every allocation; that is not done (Assessment: it would trade the main purpose of the library for code that opted out
 of the compiler's checks).
 

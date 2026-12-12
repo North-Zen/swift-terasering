@@ -6,7 +6,8 @@ swift_minor() { swift --version 2>/dev/null | sed -n 's/.*Swift version \([0-9]*
 swift_ok() { set -- $(swift_minor); [ -n "$1" ] && { [ "$1" -gt 6 ] || { [ "$1" -eq 6 ] && [ "$2" -ge 4 ]; }; }; }
 if [ -n "$TERASERING_SWIFT_BIN" ]; then PATH="$TERASERING_SWIFT_BIN:$PATH"; export PATH; fi
 if ! swift_ok; then
-  for t in $(ls -d "$HOME"/Library/Developer/Toolchains/swift-*.xctoolchain /Library/Developer/Toolchains/swift-*.xctoolchain 2>/dev/null | sort -V -r); do
+  # find, not a glob: a glob that matches nothing is an error in zsh, which some users source this from.
+  for t in $(find "$HOME/Library/Developer/Toolchains" /Library/Developer/Toolchains -maxdepth 1 -name 'swift-*.xctoolchain' 2>/dev/null | sort -V -r); do
     if [ -x "$t/usr/bin/swift" ]; then
       PATH="$t/usr/bin:$PATH"; export PATH
       if swift_ok; then break; fi

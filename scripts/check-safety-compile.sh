@@ -12,6 +12,7 @@
 # program before a span reads another allocation's bytes). Works on macOS and Linux.
 # A line "// build-flags: <flags>" among the first four lines is passed to `swift build` (for example
 # "-Xswiftc -Ounchecked", which then applies to every module, the library included).
+# A line "// swift-language-mode: 5" among the first four lines builds the snippet in that language mode (default 6).
 # Usage: check-safety-compile.sh [repo-root]
 ROOT=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 WORK=$(mktemp -d)
@@ -32,6 +33,7 @@ for f in "$ROOT"/scripts/compile-checks/*.swift; do
   SETTINGS=""
   if sed -n 2p "$f" | grep -q '^// strict-memory-safety'; then SETTINGS=', swiftSettings: [.strictMemorySafety(), .treatAllWarnings(as: .error)]'; fi
   FLAGS=$(sed -n 1,4p "$f" | sed -n 's|^// build-flags: ||p')
+  MODE=$(sed -n 1,4p "$f" | sed -n 's|^// swift-language-mode: ||p'); MODE=${MODE:-6}
   cat > "$d/Package.swift" <<PKG
 // swift-tools-version: 6.4
 import PackageDescription
@@ -40,7 +42,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     dependencies: [.package(name: "swift-terasering", path: "$ROOT")],
     targets: [.executableTarget(name: "Snippet", dependencies: [.product(name: "Terasering", package: "swift-terasering")], path: "Sources/Snippet"$SETTINGS)],
-    swiftLanguageModes: [.v6]
+    swiftLanguageModes: [.v$MODE]
 )
 PKG
   (cd "$d" && swift build -c release $FLAGS --scratch-path "$WORK/build-$name" > "$d/raw.log" 2>&1); status=$?

@@ -11,6 +11,8 @@ specification here; if it is unclear or wrong, say so in the report instead of w
 - Code examples: `sh scripts/check-doc-examples.sh` builds and runs every ```swift block marked `<!-- compile -->` in
   README.md and docs/USAGE.md. README.md holds usage examples only; explanations go to docs/ (SAFETY, PERFORMANCE,
   TESTING, USAGE).
+- Command plugin: `sh scripts/check-plugin.sh` checks that `swift package terasering-check` refuses
+  `@preconcurrency import Terasering` in a client and passes a clean one.
 - Tests only: `./scripts/test.sh` (it picks a Swift 6.4 toolchain on a Mac whose default Swift is older, see
   `scripts/use-swift-6.4.sh`; the minimum is Swift 6.4 since 0.5.0).
 - Hot path proof (Linux container): `sh scripts/check-zero-arc.sh`. It fails if the hot loop starts to reference

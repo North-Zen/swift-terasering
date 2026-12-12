@@ -28,6 +28,7 @@
 ///
 /// Both modes use the same cursor, so they can be mixed. Memory is not zeroed and not initialized, and elements
 /// are not destroyed: only trivial values belong in an arena.
+@available(swift, introduced: 6.0, message: "Terasering needs Swift 6 language mode: in Swift 5 mode the compiler does not stop two threads from sharing an arena or a pool (docs/SAFETY.md)")
 @safe public struct Arena: ~Copyable {
     /// The block: 16 bytes of header (the cursor, then the number of live spans) followed by `capacity` bytes of data. The block start is
     /// aligned to 16, so the data start is too.

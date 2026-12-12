@@ -32,6 +32,7 @@ public struct PoolHandle<Element: BitwiseCopyable>: Hashable, Sendable {
 /// What this type does not provide: zeroing or initialization of element memory beyond the values you
 /// store, destruction of elements (`Element` must be `BitwiseCopyable`, plain bytes with no references),
 /// and thread safety.
+@available(swift, introduced: 6.0, message: "Terasering needs Swift 6 language mode: in Swift 5 mode the compiler does not stop two threads from sharing an arena or a pool (docs/SAFETY.md)")
 @safe public struct Pool<Element: BitwiseCopyable>: ~Copyable {
     @usableFromInline internal let base: UnsafeMutableRawPointer
     @usableFromInline internal let elements: UnsafeMutablePointer<Element>

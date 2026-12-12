@@ -538,6 +538,27 @@ with Swift 6.4.3, 7 doc examples, and in a `swift:6.4.3` container: AddressSanit
 6.4.3: without `.enableExperimentalFeature("Lifetimes")` the library does not build ("a method cannot return a
 ~Escapable result").
 
+## 14. Swift 5 mode refused, and a command plugin for `@preconcurrency import` (for 0.5.1, 2026-12-12)
+
+**Swift 5 language mode (Measured, Swift 6.4.3, macOS and Linux aarch64 container).** `Arena`, `Pool` and `ArenaSpan`
+are marked `@available(swift, introduced: 6.0, message: ...)`. A client package with `swiftLanguageModes: [.v5]` gets
+"'Arena' is unavailable in Swift: Terasering needs Swift 6 language mode: ..." (`fail-swift-5-language-mode`).
+Mutant: with the three attributes removed, the same client built with status 0, so before this change Swift 5 mode
+clients compiled and lost the thread checks. Clients in Swift 6 mode are not affected (all other checks and tests).
+
+**`terasering-check` (Measured, same toolchains).** `scripts/check-plugin.sh` builds a client that depends on this
+repository and has three spellings of the import (`@preconcurrency import Terasering`,
+`@preconcurrency public import struct Terasering.Arena`, extra spaces) plus one commented line: the plugin failed
+with exactly 3 errors, each with file and line. With that file removed it printed `terasering-check: PASS`. Swift's
+regex `\b` follows Unicode word rules, under which `Terasering.Arena` is one word, so the first version of the pattern
+missed the second spelling; the boundaries are now written out. Pattern cases checked by hand: it matches the three
+spellings and does not match `import TeraseringExtras`, `import Foundation`, `@preconcurrencyX`, `reimport` or a plain
+`import Terasering`.
+
+**Verification (Measured, 2026-12-12).** `scripts/verify.sh --linux`: PASS (no dashes, hook tests, tests, plugin check
+and doc examples on macOS with Swift 6.4.3; in a `swift:6.4.3` container: AddressSanitizer, zero reference counting
+check, 32 compile checks, plugin check, 60 second fuzz run).
+
 ## Not shown
 
 - Platforms examined: aarch64 Linux, x86_64 Linux and arm64 macOS. Not examined: Windows (unsupported), Android and WASI (the platform import exists, but nothing was built or run there), 32-bit targets. Swift 6.4.3 was tested for tests, call counts and disassembly, not for timing or perf. Timing and perf were measured on aarch64 only.
