@@ -3,7 +3,7 @@
 # A ```swift block preceded by the line "<!-- compile -->" is built as the main.swift of a separate package that
 # depends on this repository (release build), and then run: it must exit with status 0.
 # A block preceded by "<!-- compile: manifest -->" is a Package.swift fragment: its `from:` version must be the latest
-# tag. Works on macOS and Linux. Usage: check-doc-examples.sh [repo-root]
+# tag, or the newest release heading of CHANGELOG.md while that release is not tagged yet. Works on macOS and Linux. Usage: check-doc-examples.sh [repo-root]
 ROOT=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 WORK=$(mktemp -d)
 FAILED=0
@@ -23,13 +23,18 @@ for doc in README.md docs/USAGE.md; do
   ' "$ROOT/$doc"
 done
 TAG=$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null)
+# The version being released: the newest "## x.y.z (date)" heading of CHANGELOG.md. On the release branch, before the
+# tag exists, the README may already name it.
+NEXT=$(sed -n 's/^## \([0-9][0-9.]*\) (.*/\1/p' "$ROOT/CHANGELOG.md" | head -1)
 for f in "$WORK"/*.manifest; do
   [ -e "$f" ] || continue
   COUNT=$((COUNT + 1))
   name=$(basename "$f")
   got=$(sed -n 's/.*from: "\([^"]*\)".*/\1/p' "$f")
   if [ -n "$TAG" ] && [ "$got" = "$TAG" ]; then echo "PASS  $name (from: \"$got\" is the latest tag)"
-  else echo "FAIL  $name (from: \"$got\", latest tag \"$TAG\")"; FAILED=1; fi
+  elif [ -n "$NEXT" ] && [ "$got" = "$NEXT" ] && ! git -C "$ROOT" rev-parse -q --verify "refs/tags/$NEXT" >/dev/null; then
+    echo "PASS  $name (from: \"$got\" is the release being prepared in CHANGELOG.md, not tagged yet)"
+  else echo "FAIL  $name (from: \"$got\", latest tag \"$TAG\", CHANGELOG release \"$NEXT\")"; FAILED=1; fi
 done
 for f in "$WORK"/*.swift; do
   [ -e "$f" ] || continue
