@@ -4,7 +4,7 @@
 // `.treatAllWarnings(as: .error)` turns it back. The arena's cursor and live-span count are then written by two
 // threads without synchronization: allocations overlap and the count is lost. Measured: 75 to 1959 spans per run saw
 // another thread's writes. Rule: build clients in Swift 6 language mode and never write `@preconcurrency import
-// Terasering`. Only built here, not run. If the compiler starts to refuse it, update README, USAGE and STABILITY.
+// Terasering`. Only built here, not run. If the compiler starts to refuse it, update docs/SAFETY.md, USAGE and STABILITY.
 @preconcurrency import Terasering
 
 nonisolated func work(_ a: borrowing Arena) async -> Int {   // runs on the global executor, off the actor

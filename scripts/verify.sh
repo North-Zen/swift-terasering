@@ -1,7 +1,7 @@
 #!/bin/sh
 # One command that says whether a change is good to push.
 #
-#   ./scripts/verify.sh            local checks: repository rules, hook tests, build and all tests
+#   ./scripts/verify.sh            local checks: repository rules, hook tests, build and all tests, doc examples
 #   ./scripts/verify.sh --linux    the same, plus the Linux checks (AddressSanitizer, the zero reference counting
 #                                  check, the compile checks, a 60 second fuzz run) in a swift:6.2 container with podman. Needs a running podman machine.
 #
@@ -26,6 +26,9 @@ step "Build and tests (this machine)"
 ./scripts/test.sh >/tmp/verify-tests.log 2>&1; rc=$?
 grep -E 'Test run with|error:|✘' /tmp/verify-tests.log | head -5
 [ $rc -eq 0 ] && ok "swift tests" || bad "swift tests (see /tmp/verify-tests.log)"
+
+step "Code examples in README.md and docs/USAGE.md (this machine)"
+sh ./scripts/check-doc-examples.sh >/tmp/verify-doc-examples.log 2>&1 && ok "doc examples" || { grep -E "FAIL|error:" /tmp/verify-doc-examples.log | head -8; bad "doc examples"; }
 
 if [ $LINUX -eq 1 ]; then
   if ! command -v podman >/dev/null 2>&1 || ! podman info >/dev/null 2>&1; then

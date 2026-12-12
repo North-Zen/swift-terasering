@@ -1,13 +1,14 @@
 # Usage
 
+<!-- compile -->
 ```swift
 import Terasering
 
 // Arena, safe mode: ArenaSpans that borrow the arena.
 var arena = try Arena(capacity: 4096)
 do {
-    let numbers = try arena.allocate(UInt64.self, count: 4)   // an ArenaSpan<UInt64> over 32 bytes
-    let flags = try arena.allocate(UInt8.self, count: 16)     // several spans can be alive at once
+    var numbers = try arena.allocate(UInt64.self, count: 4)   // an ArenaSpan<UInt64> over 32 bytes
+    var flags = try arena.allocate(UInt8.self, count: 16)     // several spans can be alive at once
     numbers[0] = 42
     flags[15] = 1
 }                                                              // the spans end here
@@ -80,7 +81,7 @@ if first == 42 && last == 1 { /* ... */ }
   instead of letting the span read another allocation's bytes (since 0.4.0; before, it did not stop). Rules on top:
   - never pass the stored arena (or pool) to an `async` function, and never call an `async` method of your own on it.
     If that function holds no span and another call replaces the arena during its `await`, it uses freed memory: a
-    hole in Swift itself that no library can close (README, "Known hole in Swift itself");
+    hole in Swift itself that no library can close (docs/SAFETY.md, "Known hole in Swift itself");
   - do not hold an `ArenaSpan` across an `await` unless no other call can reset or replace the arena meanwhile;
   - do not count on the trap as control flow: it ends the process and cannot be caught. `arena.liveSpanCount` tells
     whether a `reset()` would trap; better, design the actor so that it cannot happen, with the pattern below.
@@ -92,7 +93,10 @@ it throws `busy`, and the caller decides (retry, queue, or a second arena). A `d
 not compile ("missing reinitialization of closure capture"), hence the explicit error handling. The test
 `takeOutPatternFromUsage` runs this code (Measured on macOS, Swift 6.2.3, and in the Linux checks).
 
+<!-- compile -->
 ```swift
+import Terasering
+
 enum EncoderError: Error { case busy, arena(ArenaError) }
 
 actor Encoder {
@@ -124,7 +128,7 @@ Unsafe mode works anywhere, under your own rules.
 
 Build the code that uses Terasering in Swift 6 language mode, and do not write `@preconcurrency import Terasering`.
 Swift 5 mode, or that import, lets two threads share an arena without an error, and then allocations can overlap
-(README, "Conditions for the guarantees"). A line for CI:
+(docs/SAFETY.md, "Conditions for the guarantees"). A line for CI:
 
 ```sh
 ! grep -rn "@preconcurrency import Terasering" Sources

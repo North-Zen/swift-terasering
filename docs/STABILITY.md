@@ -39,7 +39,7 @@ Criteria 7 to 10 and 12 cannot be met by more testing. They need decisions or ti
 - The fuzz target compiles the library sources and the fuzz file together in one module, so it does not exercise the
   code across a module boundary. The package tests do.
 - Generations in `Pool` are 32 bit and wrap. A stale handle can name another value only after 4294967296 frees of
-  that single slot (README, "What it does not provide"). `PoolTests` checks the wrap rule by setting a generation
+  that single slot (docs/SAFETY.md, "What it does not provide"). `PoolTests` checks the wrap rule by setting a generation
   near the limit through a test hook. Nobody has run 2^32 real frees.
 
 ## Fuzzing
@@ -77,5 +77,5 @@ Versions follow semantic versioning.
 - Deprecated API stays for at least one minor version and is announced in the CHANGELOG first. (This rule is already followed before 1.0.0: the 0.2.0 names stay deprecated in 0.3.0.)
 - The error enums are closed: they are the error names of the specification. Adding a case is a major version.
 - Binary distribution with library evolution is not supported: the hot methods are `@inlinable`, so their bodies and the internal names they use are compiled into clients. Source use through SwiftPM is the supported way.
-- Behavior the README lists under "What it does not provide" (for example thread safety and the contents of
+- Behavior docs/SAFETY.md lists under "What it does not provide" (for example thread safety and the contents of
   uninitialized memory) is not part of the compatibility promise.

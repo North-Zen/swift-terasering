@@ -8,6 +8,9 @@ specification here; if it is unclear or wrong, say so in the report instead of w
 
 - Verify a change: `./scripts/verify.sh` (rules, hook tests, build, all tests). Add `--linux` to also run the Linux
   checks in a container (needs `podman machine start`; stop it afterwards, the machine has limited memory).
+- Code examples: `sh scripts/check-doc-examples.sh` builds and runs every ```swift block marked `<!-- compile -->` in
+  README.md and docs/USAGE.md. README.md holds usage examples only; explanations go to docs/ (SAFETY, PERFORMANCE,
+  TESTING, USAGE).
 - Tests only: `./scripts/test.sh` (not plain `swift test` on a Mac with only the Command Line Tools, see below).
 - Hot path proof (Linux container): `sh scripts/check-zero-arc.sh`. It fails if the hot loop starts to reference
   count or allocate. Run it after touching `Arena.swift` or `Pool.swift`.

@@ -5,7 +5,7 @@
 // heap-use-after-free). The same happens with any noncopyable type that owns memory, with no library involved:
 // Swift's run-time exclusivity check is per task, so the second task's write does not see the first task's borrow.
 // This snippet is only built, not run (what it reads is undefined). If the compiler starts to refuse it, the hole is
-// closed: update README, USAGE and STABILITY.
+// closed: update docs/SAFETY.md, USAGE and STABILITY.
 import Terasering
 
 actor Holder {
