@@ -81,6 +81,44 @@ func scratchArray(_ n: Int) -> UInt64 {
     return sum
 }
 
+/// Two arrays made once and reused: `removeAll(keepingCapacity: true)` keeps their storage, so after the first
+/// iteration nothing is allocated. The first thing to try before an arena (docs/CHOOSING.md).
+@inline(never)
+func scratchArrayReuse(_ n: Int) -> UInt64 {
+    var sum: UInt64 = 0
+    var a: [UInt64] = []
+    var b: [UInt64] = []
+    a.reserveCapacity(1)
+    b.reserveCapacity(2)
+    for i in 0..<n {
+        a.removeAll(keepingCapacity: true)
+        b.removeAll(keepingCapacity: true)
+        a.append(UInt64(truncatingIfNeeded: i))
+        b.append(UInt64(truncatingIfNeeded: i &* 3))
+        b.append(0)
+        sum &+= keep(a[0]) &+ keep(b[0])
+    }
+    return sum
+}
+
+/// Swift's own scoped temporary memory (SE-0524, Swift 6.4): two `withTemporaryAllocation` scopes per iteration,
+/// each giving an `OutputSpan` that is released when its closure returns.
+@inline(never)
+func scratchTemporaryAllocation(_ n: Int) -> UInt64 {
+    var sum: UInt64 = 0
+    for i in 0..<n {
+        withTemporaryAllocation(of: UInt64.self, capacity: 1) { a in
+            a.append(UInt64(truncatingIfNeeded: i))
+            withTemporaryAllocation(of: UInt64.self, capacity: 2) { b in
+                b.append(UInt64(truncatingIfNeeded: i &* 3))
+                b.append(0)
+                sum &+= keep(a.span[0]) &+ keep(b.span[0])
+            }
+        }
+    }
+    return sum
+}
+
 final class Scratch { var a: UInt64; var b: UInt64; init(_ a: UInt64, _ b: UInt64) { self.a = a; self.b = b } }
 
 /// Objects that do not escape the loop. The optimizer may remove them completely, so this is not a valid allocation
@@ -190,6 +228,8 @@ let variants: [(String, Bool, (Int) -> UInt64)] = [   // name, isScratch, functi
     ("scratch-terasering-unsafe", true, scratchTeraseringUnsafe),
     ("scratch-malloc", true, scratchMalloc),
     ("scratch-array", true, scratchArray),
+    ("scratch-array-reuse", true, scratchArrayReuse),
+    ("scratch-temporary-allocation", true, scratchTemporaryAllocation),
     ("scratch-class-escaping", true, scratchClassEscaping),
     ("scratch-class-nonescaping", true, scratchClassNonEscaping),
     ("handles-terasering-pool", false, handlesPool),

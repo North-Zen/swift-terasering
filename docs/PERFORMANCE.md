@@ -15,6 +15,11 @@ Loop 1: two short-lived scratch buffers per iteration, written, read, then relea
 | two small `Array` values | 71.0 ns |
 | two class instances that outlive the iteration | 127.6 ns |
 
+Two built-in options were measured later, on the same loop with Swift 6.4.3 ([RESULTS.md](RESULTS.md), section 15):
+`withTemporaryAllocation` (SE-0524) took 0.36 ns, faster than the arena (0.82 ns in that session), and a reused
+`Array` took 15.5 ns; neither allocates per iteration. For one buffer in one scope, use `withTemporaryAllocation`;
+[CHOOSING.md](CHOOSING.md) explains when the arena is the better fit.
+
 Loop 2: two values stored, read and freed per iteration, addressed by handles.
 
 | Written with | Time per iteration |

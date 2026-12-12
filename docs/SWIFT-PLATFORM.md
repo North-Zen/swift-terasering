@@ -13,7 +13,8 @@ library. Labels: Measured (run here), Assessment (judgment), Hypothesis (not che
 
 - **SE-0524, `withTemporaryAllocation` with `OutputSpan`** (status "Implemented (Swift 6.4)"). Scoped temporary memory,
   often on the stack, released when the closure returns. For one scratch buffer inside one scope, this is the first
-  thing to try, before this library (Assessment; a measured comparison is planned).
+  thing to try, before this library (Measured: about 2.3 times faster than the arena on the scratch loop, RESULTS.md
+  section 15).
   ```swift
   func withTemporaryAllocation<T: ~Copyable, R: ~Copyable, E: Error>(
       of type: T.Type, capacity: Int, _ body: (inout OutputSpan<T>) throws(E) -> R) throws(E) -> R
@@ -42,8 +43,10 @@ Terasering follows the same priority: safe mode hands out `ArenaSpan` views that
 | Many short-lived values per iteration or request, released together, within a fixed memory budget | `Arena` |
 | Values addressed by handles that must detect use after free | `Pool` |
 
-Measure before choosing this library. In the one real service measured so far, plain array reuse was faster than the
-arena ([RESULTS.md](RESULTS.md), section 12).
+Measured on the scratch loop ([RESULTS.md](RESULTS.md), section 15): `withTemporaryAllocation` 0.36 ns per
+iteration, the arena 0.82 ns, a reused `Array` 15.5 ns, none of them allocating per iteration. In the one real service
+measured so far, a reused array was faster than the arena (section 12). [CHOOSING.md](CHOOSING.md) goes through the
+choice step by step.
 
 ## If Swift adds an arena
 

@@ -3,6 +3,16 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
+## Unreleased
+
+### Documentation
+
+- docs/CHOOSING.md: which tool to pick, step by step (measure, the optimizer, `withTemporaryAllocation`, a reused
+  `Array`, then `Arena` or `Pool`), and when not to use Terasering.
+- RESULTS.md section 15: the scratch loop with SE-0524 `withTemporaryAllocation` (0.36 ns per iteration, faster than
+  the arena's 0.82 ns) and with a reused `Array` (15.5 ns), both without allocation per iteration.
+- `Bench` has the variants `scratch-temporary-allocation` and `scratch-array-reuse`.
+
 ## 0.5.1 (2026-12-12)
 
 ### Fixed

@@ -4,7 +4,8 @@
 # Step 1 (validity): with the malloc counting shim (tools/malloc-count), a variant that claims to allocate per iteration must show allocation
 #   malloc counts that grow with the iteration count (at least 1 per iteration). A variant that does not is reported
 #   INVALID, because the compiler may have removed or stack-promoted the allocation. Terasering and the hand-written
-#   array must show counts that do not grow (a difference below 100 is start-up noise).
+#   array must show counts that do not grow (a difference below 100 is start-up noise). So must the reused arrays and
+#   withTemporaryAllocation (SE-0524), which claim no allocation per iteration.
 # Step 2 (time): every variant, interleaved, release build. Indicative only: shared VM, no CPU pinning.
 set -u
 N=${1:-100000000}; RUNS=${2:-3}
@@ -13,7 +14,7 @@ swift --version 2>&1 | head -1
 swift build -c release --scratch-path /tmp/bench-build > /tmp/bench-build.log 2>&1 || { cat /tmp/bench-build.log; exit 1; }
 BIN=/tmp/bench-build/release/Bench
 clang -shared -fPIC -O2 /src/tools/malloc-count/malloc-count.c -o /tmp/bench-malloc.so
-VARIANTS="scratch-terasering-safe scratch-terasering-unsafe scratch-malloc scratch-array scratch-class-escaping scratch-class-nonescaping handles-terasering-pool handles-hand-written-array handles-class-escaping handles-class-nonescaping"
+VARIANTS="scratch-terasering-safe scratch-terasering-unsafe scratch-malloc scratch-array scratch-array-reuse scratch-temporary-allocation scratch-class-escaping scratch-class-nonescaping handles-terasering-pool handles-hand-written-array handles-class-escaping handles-class-nonescaping"
 MUST_ALLOCATE="scratch-malloc scratch-array scratch-class-escaping handles-class-escaping"
 INFO_ONLY="scratch-class-nonescaping handles-class-nonescaping"
 
