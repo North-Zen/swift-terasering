@@ -3,7 +3,7 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
-## Unreleased
+## 0.5.0 (2026-12-12)
 
 ### Changed (breaking)
 
