@@ -110,6 +110,7 @@ CI): [docs/SAFETY.md](docs/SAFETY.md) explains why.
   library does not provide.
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): measured comparisons and the cost of safe mode.
 - [docs/TESTING.md](docs/TESTING.md): tests, evidence, toolchains and platforms.
+- [docs/CHOOSING.md](docs/CHOOSING.md): which tool to pick, step by step, and when not to use Terasering.
 - [docs/SWIFT-PLATFORM.md](docs/SWIFT-PLATFORM.md): what Swift 6.4 already offers, and when to use it instead.
 - [docs/STABILITY.md](docs/STABILITY.md): what 1.0.0 still needs.
 - [docs/RESULTS.md](docs/RESULTS.md): every measurement, with commands and toolchain versions.

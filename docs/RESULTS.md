@@ -559,6 +559,50 @@ spellings and does not match `import TeraseringExtras`, `import Foundation`, `@p
 and doc examples on macOS with Swift 6.4.3; in a `swift:6.4.3` container: AddressSanitizer, zero reference counting
 check, 32 compile checks, plugin check, 60 second fuzz run).
 
+## 15. Built-in alternatives: `withTemporaryAllocation` and a reused `Array` (2026-12-13)
+
+**Question.** Swift 6.4 added scoped temporary memory (SE-0524). How does it compare with the arena on the scratch
+loop of section 9, and how does the usual "reuse the array" advice compare? Two variants were added to `Bench`:
+`scratch-temporary-allocation` (two nested `withTemporaryAllocation(of:capacity:)` scopes per iteration, each with an
+`OutputSpan`) and `scratch-array-reuse` (two arrays made once, `removeAll(keepingCapacity: true)` and `append` per
+iteration). Both print the same checksum as the other scratch variants.
+
+**Command.** `podman run --rm -v "$PWD":/src:ro docker.io/library/swift:6.4.3 sh /src/scripts/bench-linux.sh 100000000 7`
+(Linux aarch64 container on an Apple M1, Swift 6.4.3, Mac on battery with Low Power Mode off). Output: `BENCH VALID`.
+
+**Allocations (Measured, counting shim, 1 and 100000 iterations).** `scratch-temporary-allocation` 103 and 103,
+`scratch-array-reuse` 103 and 107: no allocation per iteration. The baselines that must allocate grew by 2 per
+iteration (`scratch-malloc` 101 to 200103, `scratch-array` 102 to 200100, `scratch-class-escaping` 103 to 200105).
+
+**Time (Measured, 7 rounds, mean, with min and max).**
+
+| Variant | Mean | Min | Max |
+| :-- | --: | --: | --: |
+| `scratch-class-nonescaping` (removed by the optimizer) | 0.033 ns | 0.030 | 0.038 |
+| `scratch-temporary-allocation` | 0.357 ns | 0.351 | 0.362 |
+| `scratch-terasering-safe` | 0.816 ns | 0.813 | 0.820 |
+| `scratch-terasering-unsafe` | 0.848 ns | 0.837 | 0.894 |
+| `scratch-array-reuse` | 15.48 ns | 15.42 | 15.63 |
+| `scratch-malloc` | 17.86 ns | 17.71 | 18.37 |
+| `scratch-array` | 74.89 ns | 65.59 | 98.34 |
+| `scratch-class-escaping` | 127.8 ns | 124.6 | 132.7 |
+| `handles-terasering-pool` | 2.525 ns | 2.500 | 2.598 |
+| `handles-hand-written-array` | 3.032 ns | 3.009 | 3.072 |
+
+Individual runs (s, for 100000000 iterations):
+- scratch-array-reuse: 1.5449, 1.54844, 1.54373, 1.54977, 1.54268, 1.54223, 1.56328
+- scratch-temporary-allocation: 0.0351415, 0.0355263, 0.0358214, 0.0357525, 0.035651, 0.0358858, 0.0362091
+- scratch-terasering-safe: 0.0820386, 0.0812969, 0.0817428, 0.0814998, 0.0815873, 0.0815578, 0.0817575
+- scratch-terasering-unsafe: 0.0893698, 0.0838516, 0.0839541, 0.0838752, 0.0839105, 0.0837259, 0.0851903
+
+**Reading.**
+- For a buffer that lives in one scope, `withTemporaryAllocation` was about 2.3 times faster than the arena here, with
+  no allocation. docs/CHOOSING.md therefore puts it before the arena.
+- The reused array allocated nothing per iteration but took 15.5 ns, close to `malloc`: each `removeAll` and `append`
+  checks capacity and uniqueness (Assessment, not verified by disassembly). In the gateway (section 12) a reused
+  `[UInt8]` was faster than the arena. The order depends on the work.
+- Not measured: `withTemporaryAllocation` with a large capacity, where it may use the heap.
+
 ## Not shown
 
 - Platforms examined: aarch64 Linux, x86_64 Linux and arm64 macOS. Not examined: Windows (unsupported), Android and WASI (the platform import exists, but nothing was built or run there), 32-bit targets. Swift 6.4.3 was tested for tests, call counts and disassembly, not for timing or perf. Timing and perf were measured on aarch64 only.
