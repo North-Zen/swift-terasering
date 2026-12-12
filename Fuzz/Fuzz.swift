@@ -89,7 +89,8 @@ private func fuzzArena(_ r: inout Reader) {
             do {
                 var span = try arena.allocateBytes(byteCount: size, alignment: align)
                 if span.count != size { mismatch("byte span count \(span.count) expected \(size)") }
-                let base = unsafe span.withUnsafeMutableBufferPointer { unsafe UnsafeMutableRawPointer($0.baseAddress!) }
+                if unsafe arena.liveSpans.pointee != 1 { mismatch("live spans \(unsafe arena.liveSpans.pointee) with one byte span alive") }
+                let base = unsafe span.span.withUnsafeBufferPointer { unsafe UnsafeMutableRawPointer(mutating: $0.baseAddress!) }
                 if unsafe base != arena.unsafePointer(at: expectedStart) { mismatch("byte span does not start at \(expectedStart)") }
                 span[0] = 0xAB
                 span[size - 1] = 0xCD
@@ -100,7 +101,8 @@ private func fuzzArena(_ r: inout Reader) {
                 do throws(ArenaError) {
                     var span = try arena.allocate(type, count: size)
                     if span.count != size { mismatch("typed span count \(span.count) expected \(size)") }
-                    let base = unsafe span.withUnsafeMutableBufferPointer { unsafe UnsafeMutableRawPointer($0.baseAddress!) }
+                    if unsafe arena.liveSpans.pointee != 1 { mismatch("live spans \(unsafe arena.liveSpans.pointee) with one typed span alive") }
+                    let base = unsafe span.span.withUnsafeBufferPointer { unsafe UnsafeMutableRawPointer(mutating: $0.baseAddress!) }
                     if unsafe base != arena.unsafePointer(at: expectedStart) { mismatch("typed span does not start at \(expectedStart)") }
                     span[0] = fill
                     span[size - 1] = fill
@@ -114,6 +116,8 @@ private func fuzzArena(_ r: inout Reader) {
             default: typed(UInt128.self, 1)
             }
         }
+        // Every span above has ended: the block's live-span count must be back to 0.
+        if unsafe arena.liveSpans.pointee != 0 { mismatch("live spans \(unsafe arena.liveSpans.pointee) after the spans ended") }
         if got != expected { mismatch("arena result path \(path) size \(size) align \(align) expected \(String(describing: expected)) got \(String(describing: got))") }
         if expected == nil {
             used = expectedEnd

@@ -4,10 +4,10 @@ Labels: Measured (run here, output seen), Hypothesis, Assessment.
 
 ## ScopeGuard: when does deinit run?
 
-`ScopeGuard` is deprecated in 0.3.0 and leaves the library in 0.4.0; these notes stay as a record of the measurement.
+`ScopeGuard` was deprecated in 0.3.0 and removed in 0.4.0; these notes stay as a record of the measurement.
 
 Toolchain: Apple Swift 6.2.3 (swiftlang-6.2.3.3.21), arm64-apple-macosx26.0, debug build, `scripts/test.sh`.
-Tests: `Tests/TeraseringTests/ScopeGuardTests.swift`. Each test records events in order and compares the list.
+Tests: `Tests/TeraseringTests/ScopeGuardTests.swift` (removed with the type in 0.4.0; see tag 0.3.0). Each test records events in order and compares the list.
 
 | Situation | Observed order | Label |
 | :-- | :-- | :-- |

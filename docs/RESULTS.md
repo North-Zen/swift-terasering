@@ -373,6 +373,127 @@ index is 2^31 or more; fixed by comparing as `UInt64`. Not tested, because no 32
 value, stdlib style names with deprecated forwarding methods, `FullyInhabited`, `Arena` not `Sendable`, `ScopeGuard`
 leaving the library) and kept the error enums as the specification names them.
 
+## 12. Real use in an actor based gateway, and the fix (0.4.0, not released)
+
+**How it was found.** On 2026-12-11 the library (0.3.0, from GitHub) was tried in an existing edge gateway: Swift
+6.2, SwiftNIO, ServiceLifecycle, actors for the MQTT link and the statistics, a bridge loop that reads Modbus registers
+and publishes JSON. The experiment (EXP-005, kept on a branch of that private repository) asked two questions: does
+the gateway gain anything, and does the API fit code made of actors and `await`.
+
+**Gain for the gateway (Measured, Linux aarch64 container, Swift 6.2.4, 5 runs of 1000000 cycles, release).** The cost
+of one cycle's payload was the formatter, not memory allocation:
+
+| Payload encoding | malloc per cycle | Time per cycle |
+| :-- | --: | --: |
+| as in the gateway (`ISO8601DateFormatter()` per cycle, `String`, `Array(utf8)`) | 401 | 53.1 µs |
+| the same with one formatter made once | 20 | 2.36 µs |
+| hand-written encoder into an arena span, copied into `[UInt8]` | 3 | 0.42 µs |
+| the same encoder into one reused `[UInt8]`, no Terasering | 2 | 0.26 µs |
+
+The arena was slower than a reused array because the gateway's publish call takes `[UInt8]`, which forces a copy out
+of the arena (Assessment). Conclusion for that gateway: do not add the library; make the formatter once.
+
+**API fit (Measured, Swift 6.2.4 and 6.4.3, same results).** One probe per pattern:
+
+| Pattern | Compiler | Run |
+| :-- | :-- | :-- |
+| arena as a stored property of a `Service` struct | refused (a `Copyable` struct cannot hold it) | |
+| arena local to `run()`, a span alive across an `await` | accepted | correct |
+| arena as an actor property, `Arena?` taken out into a local and put back | accepted | correct |
+| actor-held arena, `reset()` in the same method while a span is alive | accepted | trap ("Simultaneous accesses") |
+| actor-held arena, a span kept across an `await`, a second call resets and allocates | **accepted** | **no trap; the span read the other allocation's byte** |
+| the same with a `@MainActor` static | **accepted** | **no trap; same wrong read** |
+
+**Root cause of the hole.** A span's borrow of the arena is checked by the compiler when the arena is a local. For an
+actor property or a global, Swift checks conflicting accesses at run time, and that record is kept per task: the
+second call runs in another task during the first call's `await`, so its `reset()` does not see the first call's
+borrow (Assessment, consistent with the measurements: the same conflict inside one task traps). Making `allocate`
+`mutating` was tried on a copy and did not close it (Measured).
+
+**The fix.** `allocate` and `allocateBytes` return `ArenaSpan`, a noncopyable, non-escapable view with a `deinit`. The
+arena's block header counts the live spans (the 8 bytes after the cursor, inside the existing 16 byte header);
+`reset()` and the arena's `deinit` trap while the count is not 0. The count lives in the block, so it stays right when
+an arena is moved or swapped. Measured, Swift 6.2.3 (macOS), 6.2.4 and 6.4.3 (Linux):
+- both wrong-read probes now stop with a trap before the span reads back (checks `trap-actor-reentrancy` and
+  `trap-global-reentrancy`, which require exit status 132 or 133 and no wrong output; tests `reentrantResetStops`
+  and `reentrantReplacementStops`, which require the trap signal and use a handshake instead of sleeps);
+- removing the check in `reset()` makes `reentrantResetStops` fail; removing the check in `deinit` makes
+  `reentrantReplacementStops` fail (two mutants, both killed);
+- the fuzz target checks the count inside every span scope (1) and after it (0); a mutant that never changes the
+  count stopped a 60 second fuzz run ("live spans 0 with one byte span alive"). A 901 second run of the fixed tree:
+  10853687 runs, seed 1058111356, no crash, no model mismatch.
+
+**A second hole, in Swift itself (Measured, 2026-12-12).** An independent adversarial review (a separate AI session,
+given the code, not my conclusions) found that an actor which passes its stored `Arena` or `Pool` to an `async`
+function, and replaces it in another call during that function's `await`, makes the function use freed memory. In one
+probe the freed arena block was reused by a `Pool`, and a span from the dead arena read and wrote a live pool slot. The
+same program with a ten line noncopyable type that owns heap memory, and no library at all, reads freed memory too
+(AddressSanitizer: heap-use-after-free, on Swift 6.2.4 and 6.4.3). The cause is the same per-task check: a borrow of
+actor storage that lasts across a suspension is not seen by another task. A library cannot count borrows (Assessment:
+there is no hook where a borrow starts or ends), so this stays a documented rule: never pass an arena or a pool that an
+actor or a global stores to an `async` function. Two `known-hole-borrowed-*` compile checks record the pattern; they
+fail once the compiler refuses it. Patterns the review tried that the compiler refused or that trapped correctly: 13,
+listed in the review's report (kept with the experiment, not in this repository).
+
+**Second adversarial review (a separate AI session, on the fixed tree).** 23 patterns. Refused by the compiler or
+trapped correctly: a write while a `Span` view is alive, two views at once, temporary arenas, `take()` while a span is
+alive, generic and existential wrappers, `discard` outside the module, class holders, `swap` then `consume` in an actor
+(trapped in `deinit`), detached tasks capturing an arena, `DispatchQueue.concurrentPerform`, and actor or global arenas
+passed to nonisolated async functions in Swift 6 mode. Found: in Swift 5 language mode, or in Swift 6 mode with
+`@preconcurrency import Terasering`, the compiler lets two threads share an arena (no diagnostic, or a warning), and
+the cursor and the live-span count race. Measured here again: 75 to 1959 spans per run saw the other thread's writes
+(Swift 6.2.4 and 6.4.3, three runs each), and on 6.4.3 neither `.treatWarning("SendingRisksDataRace", as: .error)` nor
+`.treatAllWarnings(as: .error)` turned the warning back into an error (on 6.2.4 both did). Root cause: `allocate` and
+the span's `init` and `deinit` write the block through a shared borrow without synchronization, which is sound only
+while the compiler keeps the arena on one thread. Not changed in the code: documented as a condition of the guarantees
+with a CI check, and recorded by `known-hole-preconcurrency-import`. An atomic cursor and count would close it at a cost
+on every allocation; left as a decision for later.
+
+**Third adversarial review (a separate AI session: Pool, error and edge paths, specification).** Nothing wrong in the
+library's own code: pool and arena capacities from `Int.min` to `Int.max`, sizes that overflow, handles at every edge
+index and generation, double free, free after reset, LIFO order and generations against SPEC 4.4 and 4.5, zero sized
+element types, byte counts and alignments at the extremes, and `used` after every error, all behaved as the
+specification says. All 33 vectors run. Found: Swift computes the size of an `InlineArray` of 4 GiB or more modulo
+2^32 (measured here again without the library, Swift 6.2.4 and 6.4.3: `InlineArray<536870912, UInt64>` has size 0,
+`InlineArray<2305843009213693953, UInt64>` size 8), while its subscript accepts the full count in release builds. With
+a truthful `FullyInhabited` conformance, the arena hands out 8 bytes and the subscript writes 160 bytes past them
+(AddressSanitizer: heap-buffer-overflow). Documented as a rule; recorded by `known-hole-huge-inline-array`.
+
+**Second review (read only, a separate AI session).** It found, among others: the USAGE actor example crashed on a
+reentrant call (`take()!`), a setter that let a write happen under a live `Span` view, exit tests that accepted any
+failure and depended on sleeps, stale text, and claims without labels. All were fixed in this change: the example now
+throws `busy`, the setter is `mutating`, the tests require the trap signal and use a handshake, the trap checks require
+status 132 or 133 and have a time limit.
+
+**Limits found while fixing (Measured).** A closure cannot capture an `ArenaSpan` of a `var` arena, and the right side
+of `&&` is a closure ("lifetime-dependent value escapes its scope"; check `fail-arena-span-in-closure-of-var-arena`).
+The `precondition`s are removed by `-Ounchecked`.
+
+**Cost (Measured, Linux aarch64 container, Swift 6.2.4, Mac on AC power with Low Power Mode off; the section 9
+benchmark, 100000000 iterations, both builds made in the same container and run alternately, 7 rounds, mean).**
+
+| Variant | 0.3.0 | this change | this change without the check in `reset()` |
+| :-- | --: | --: | --: |
+| `scratch-terasering-safe` | 1.01 ns | 0.84 ns (0.83 in a second session) | 1.79 ns |
+| `scratch-terasering-unsafe` | 0.83 ns | 0.99 ns (0.99) | 0.83 ns |
+| `handles-terasering-pool` | 2.50 ns | 2.59 ns (2.51) | 2.49 ns |
+
+All variants `BENCH VALID` (no allocation per iteration) and all checksums right. Reading:
+- Unsafe mode costs about 0.16 ns more per iteration because `reset()` now checks the live-span count, and this loop
+  resets every iteration. Measured: without that check the unsafe loop is back at 0.83 ns.
+- Safe mode got faster than in 0.3.0 in this loop. Without the `reset()` check it got two times slower. The code of the
+  safe loop did not change between those two builds, so timings at this scale depend on how the optimizer arranges the
+  loop, not only on the work it does (Assessment, not verified by disassembly). Treat differences below about 20 % in
+  this benchmark as unexplained.
+- The pool did not change (within the run-to-run spread).
+
+**Verification of the fix tree (Measured, 2026-12-12, commit df15aab; repeated on be7a65c after the three reviews, with 30 compile checks, same results).** `scripts/verify.sh --linux`: PASS (no
+dashes, hook tests, 77 tests on macOS with Swift 6.2.3, and in a `swift:6.2` container (6.2.4): AddressSanitizer with
+77 tests, zero reference counting check, 28 compile checks (30 on be7a65c), 60 second fuzz run). Swift 6.4.3
+container: AddressSanitizer with 77 tests, zero reference counting check and 28 compile checks (30) PASS; release tests 73 (the 4 exit
+tests of debug assertions are debug only). Mutants of the two new checks (in `reset()` and in `deinit`): each made its
+signal-based test fail.
+
 ## Not shown
 
 - Platforms examined: aarch64 Linux, x86_64 Linux and arm64 macOS. Not examined: Windows (unsupported), Android and WASI (the platform import exists, but nothing was built or run there), 32-bit targets. Swift 6.4.3 was tested for tests, call counts and disassembly, not for timing or perf. Timing and perf were measured on aarch64 only.

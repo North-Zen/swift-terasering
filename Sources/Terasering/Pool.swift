@@ -167,11 +167,6 @@ public struct PoolHandle<Element: BitwiseCopyable>: Hashable, Sendable {
         unsafe elements[i] = value
     }
 
-    @available(*, deprecated, renamed: "set(_:to:)")
-    @inlinable public mutating func set(_ handle: Handle, _ value: Element) throws(PoolError) {
-        try set(handle, to: value)
-    }
-
     /// Unsafe mode: the value of the slot at `index`, with no check of occupancy or generation.
     /// Reading a free slot returns whatever bytes it holds; a slot that was never allocated holds bytes that were
     /// never initialized. `index` must be below `capacity`, which is not checked beyond a debug assertion.
@@ -185,16 +180,6 @@ public struct PoolHandle<Element: BitwiseCopyable>: Hashable, Sendable {
     @unsafe @inlinable public mutating func unsafeSet(at index: Int, to value: Element) {
         assert(index >= 0 && index < capacity, "index outside the pool")
         unsafe elements[index] = value
-    }
-
-    @available(*, deprecated, renamed: "unsafeGet(at:)")
-    @unsafe @inlinable public func unsafeGet(index: Int) -> Element {
-        unsafe unsafeGet(at: index)
-    }
-
-    @available(*, deprecated, renamed: "unsafeSet(at:to:)")
-    @unsafe @inlinable public mutating func unsafeSet(index: Int, _ value: Element) {
-        unsafe unsafeSet(at: index, to: value)
     }
 
     /// Frees every occupied slot, increments its generation (wrapping) and rebuilds the free list in its

@@ -10,7 +10,9 @@ import Terasering   // not @testable: this test sees only the public API, as a u
             var flags = try arena.allocate(UInt8.self, count: 16)
             numbers[0] = 42
             flags[15] = 1
-            #expect(numbers[0] == 42 && flags[15] == 1)
+            // Read into locals first: #expect evaluates its argument in a closure (docs/USAGE.md, "ArenaSpan").
+            let first = numbers[0], last = flags[15]
+            #expect(first == 42 && last == 1)
         }
         arena.reset()
         let a = try arena.allocateOffset(byteCount: 8, alignment: 8)

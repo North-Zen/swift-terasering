@@ -3,15 +3,15 @@
 ```swift
 import Terasering
 
-// Arena, safe mode: spans that borrow the arena.
+// Arena, safe mode: ArenaSpans that borrow the arena.
 var arena = try Arena(capacity: 4096)
 do {
-    var numbers = try arena.allocate(UInt64.self, count: 4)   // a span over 32 bytes
-    var flags = try arena.allocate(UInt8.self, count: 16)     // several spans can be alive at once
+    let numbers = try arena.allocate(UInt64.self, count: 4)   // an ArenaSpan<UInt64> over 32 bytes
+    let flags = try arena.allocate(UInt8.self, count: 16)     // several spans can be alive at once
     numbers[0] = 42
     flags[15] = 1
 }                                                              // the spans end here
-arena.reset()                                                  // does not compile while a span is alive
+arena.reset()                                                  // refused while a span is alive
 
 // Arena, unsafe mode: offsets and raw pointers. The offsets are not checked.
 let a = try arena.allocateOffset(byteCount: 8, alignment: 8)     // offset 0
@@ -48,45 +48,87 @@ from another module, such as a SIMD vector, needs `@retroactive`:
 extension SIMD4: @retroactive FullyInhabited where Scalar == Float {}
 ```
 
+Never conform an `InlineArray` of 4 GiB or more (or a type that contains one): Swift 6.2.4 and 6.4.3 compute its size
+modulo 2^32, so the arena would hand out a few bytes that the type's subscript indexes far past (Measured).
+
 For other types use `allocateBytes(byteCount:alignment:)` and build the value yourself, or use unsafe mode.
+
+## ArenaSpan
+
+`allocate` and `allocateBytes` return an `ArenaSpan<Element>`: `count`, `indices`, a checked subscript (writing needs
+a `var`, so that no write happens while a borrowed `Span` view is alive), and two
+borrowed standard views, `span` (`Span`) and `mutableSpan` (`MutableSpan`), for code that takes those. An
+`ArenaSpan` is noncopyable and cannot leave the scope that made it. While one is alive, `reset()` on its arena and the
+end of the arena's life are refused by the compiler where it can see that, and stop the program (a trap) everywhere
+else.
+
+A closure cannot capture an `ArenaSpan` declared with `let` when the arena is a `var`, and the right side of `&&` and
+`||` is a closure (Measured, Swift 6.2.3, 6.2.4 and 6.4.3: "lifetime-dependent value escapes its scope"; declared with
+`var` it compiles). Declare the span with `var`, or read the values into locals first:
+
+```swift
+let first = numbers[0], last = flags[15]
+if first == 42 && last == 1 { /* ... */ }
+```
 
 ## Where the arena lives
 
-- **A local variable or a parameter: the safe place.** Spans work, `reset()` while a span is alive does not compile,
-  and no other task can reach the arena, also across an `await`.
-- **A stored property of an actor, or a global or static variable: do not use safe mode with spans that live across
-  an `await`.** The compiler accepts it, but while one call waits, another call to the same actor (or the same global
-  actor) can reset the arena and allocate again, and the waiting span then sees the new allocation's bytes (Measured,
-  Swift 6.2.4 and 6.4.3; `scripts/compile-checks/known-hole-*.swift`). Without an `await`, a `reset()` while a span is
-  alive is refused in the same function (global) or traps at run time (actor), but that is not enough to rely on.
+- **A local variable (or a parameter whose argument is a local).** The compiler checks everything: `reset()` while a
+  span is alive does not compile, and no other task can reach the arena, also across an `await`.
+- **A stored property of an actor, or a global or static variable.** Spans work. A `reset()` or a replacement of the
+  arena while a span is alive, for example by another call to the same actor during an `await`, stops the program
+  instead of letting the span read another allocation's bytes (since 0.4.0; before, it did not stop). Rules on top:
+  - never pass the stored arena (or pool) to an `async` function, and never call an `async` method of your own on it.
+    If that function holds no span and another call replaces the arena during its `await`, it uses freed memory: a
+    hole in Swift itself that no library can close (README, "Known hole in Swift itself");
+  - do not hold an `ArenaSpan` across an `await` unless no other call can reset or replace the arena meanwhile;
+  - do not count on the trap as control flow: it ends the process and cannot be caught. `arena.liveSpanCount` tells
+    whether a `reset()` would trap; better, design the actor so that it cannot happen, with the pattern below.
 - A stored property of a class: the compiler refuses to hand out a span ("escapes its scope").
 
-For an actor, take the arena out into a local for the work and put it back (Measured on macOS, Swift 6.2.3: this
-compiles, runs correctly, and puts the arena back after an `ArenaError.full`). A `defer` that puts it back does not
-compile ("missing reinitialization of closure capture"), hence the explicit error handling:
+For an actor, the safest shape takes the arena out into a local for the work and puts it back. A call that arrives
+while the arena is out (during an `await` of another call) finds `nil` and must not wait for the arena or crash: here
+it throws `busy`, and the caller decides (retry, queue, or a second arena). A `defer` that puts the arena back does
+not compile ("missing reinitialization of closure capture"), hence the explicit error handling. The test
+`takeOutPatternFromUsage` runs this code (Measured on macOS, Swift 6.2.3, and in the Linux checks).
 
 ```swift
+enum EncoderError: Error { case busy, arena(ArenaError) }
+
 actor Encoder {
     var arena: Arena? = try! Arena(capacity: 4096)
-    func encode(count: Int) throws(ArenaError) -> UInt8 {
-        var local = arena.take()!          // the actor no longer holds it: a reentrant call finds nil
+
+    func encode(count: Int) async throws(EncoderError) -> UInt8 {
+        guard var local = arena.take() else { throw .busy }   // another call has it out
         var result: UInt8 = 0
         var failure: ArenaError? = nil
         do throws(ArenaError) {
             var span = try local.allocate(UInt8.self, count: count)
             span[0] = 7
+            await Task.yield()             // a suspension: other calls may run, none can reach `local`
             result = span[0]
         } catch { failure = error }
         local.reset()
         arena = consume local              // put back, also after an error
-        if let failure { throw failure }
+        if let failure { throw .arena(failure) }
         return result
     }
 }
 ```
 
-A reentrant call during an `await` in such a method finds `nil` instead of the arena, so it cannot reset it under a
-live span. Unsafe mode works anywhere, under your own rules.
+The arena is a local while it is in use, so the compiler checks every borrow of it, also across the `await`; the
+actor's property holds `nil` meanwhile, so another call can neither reset nor replace the arena under a live span.
+Unsafe mode works anywhere, under your own rules.
+
+## Build settings that the guarantees need
+
+Build the code that uses Terasering in Swift 6 language mode, and do not write `@preconcurrency import Terasering`.
+Swift 5 mode, or that import, lets two threads share an arena without an error, and then allocations can overlap
+(README, "Conditions for the guarantees"). A line for CI:
+
+```sh
+! grep -rn "@preconcurrency import Terasering" Sources
+```
 
 ## Moving to another task
 
@@ -118,9 +160,20 @@ Operations use typed `throws`. `Arena` throws `ArenaError` (`invalidArgument`, `
 `PoolError` (`invalidArgument`, `outOfMemory`, `full`, `invalidHandle`, `stale`). These are the error names of the
 specification, and the set is closed: a new case would be a new major version. A failed call changes no state.
 
+## Changed in 0.4.0 (not released yet)
+
+- `allocate(_:count:)` and `allocateBytes(byteCount:alignment:)` return `ArenaSpan<Element>` instead of
+  `MutableSpan<Element>`. Reading by subscript and `count` work as before; writing by subscript needs `var` (as it
+  did). Other `MutableSpan` and `Span` members (`withUnsafeBufferPointer`, `update`, `extracting` and so on) are
+  reached through `span.mutableSpan` (needs `var`) or `span.span`. A closure cannot capture an `ArenaSpan` declared
+  with `let` when the arena is a `var` (see "ArenaSpan" above).
+- `reset()` and the end of an arena's life trap while an `ArenaSpan` from it is alive (only reachable where the
+  compiler cannot see it: actors and globals). `liveSpanCount` is new.
+- The names deprecated in 0.3.0 are removed, and so is `ScopeGuard` (table below).
+
 ## Renamed in 0.3.0
 
-The 0.2.0 names still compile, with a deprecation warning that names the replacement. They will be removed in 0.4.0.
+In 0.3.0 the 0.2.0 names compiled with a deprecation warning. They are removed in 0.4.0.
 
 | 0.2.0 | 0.3.0 |
 | :-- | :-- |
@@ -131,7 +184,7 @@ The 0.2.0 names still compile, with a deprecation warning that names the replace
 | `pool.unsafeGet(index:)` | `pool.unsafeGet(at:)` |
 | `pool.unsafeSet(index:_:)` | `pool.unsafeSet(at:to:)` |
 | `PoolHandle` | `PoolHandle<Element>` (or `Pool<Element>.Handle`); no compatibility name, the type changed |
-| `ScopeGuard` | deprecated, removed in 0.4.0: use `defer`, or copy the 20 lines into your project |
+| `ScopeGuard` | deprecated in 0.3.0, removed in 0.4.0: use `defer`, or copy the 20 lines of 0.3.0 into your project (Apache-2.0) |
 
 ## What to know before using it
 

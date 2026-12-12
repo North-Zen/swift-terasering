@@ -51,13 +51,6 @@ private func poolError(_ body: () throws(PoolError) -> Void) -> PoolError? {
         #expect(arenaError { () throws(ArenaError) in _ = try a.allocate(UInt64.self, count: Int.min) } == .invalidArgument)
         #expect(a.used == 0)
     }
-
-    @Test func deprecatedNamesStillWork() throws {
-        var a = try Arena(capacity: 64)
-        #expect(try a.alloc(size: 4, align: 4) == 0)
-        do { _ = try a.allocateBytes(size: 4, align: 4) }
-        #expect(a.used == 8)
-    }
 }
 
 @Suite struct PoolLayoutTests {
@@ -146,15 +139,6 @@ private func poolError(_ body: () throws(PoolError) -> Void) -> PoolError? {
         #expect(poolError { () throws(PoolError) in try p.set(h, to: 2) } == .stale)
         #expect(poolError { () throws(PoolError) in _ = try p.free(h) } == .stale)
         #expect(p.count == 0)
-    }
-
-    @Test func deprecatedNamesStillWork() throws {
-        var p = try Pool<Int>(capacity: 2)
-        let h = try p.allocate(1)
-        try p.set(h, 2)
-        #expect(try p.get(h) == 2)
-        unsafe p.unsafeSet(index: 0, 3)
-        #expect(unsafe p.unsafeGet(index: 0) == 3)
     }
 }
 
