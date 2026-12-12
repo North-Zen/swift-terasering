@@ -373,7 +373,7 @@ index is 2^31 or more; fixed by comparing as `UInt64`. Not tested, because no 32
 value, stdlib style names with deprecated forwarding methods, `FullyInhabited`, `Arena` not `Sendable`, `ScopeGuard`
 leaving the library) and kept the error enums as the specification names them.
 
-## 12. Real use in an actor based gateway, and the fix (0.4.0, not released)
+## 12. Real use in an actor based gateway, and the fix (0.4.0)
 
 **How it was found.** On 2026-12-11 the library (0.3.0, from GitHub) was tried in an existing edge gateway: Swift
 6.2, SwiftNIO, ServiceLifecycle, actors for the MQTT link and the statistics, a bridge loop that reads Modbus registers

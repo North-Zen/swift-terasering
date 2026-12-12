@@ -160,7 +160,7 @@ Operations use typed `throws`. `Arena` throws `ArenaError` (`invalidArgument`, `
 `PoolError` (`invalidArgument`, `outOfMemory`, `full`, `invalidHandle`, `stale`). These are the error names of the
 specification, and the set is closed: a new case would be a new major version. A failed call changes no state.
 
-## Changed in 0.4.0 (not released yet)
+## Changed in 0.4.0
 
 - `allocate(_:count:)` and `allocateBytes(byteCount:alignment:)` return `ArenaSpan<Element>` instead of
   `MutableSpan<Element>`. Reading by subscript and `count` work as before; writing by subscript needs `var` (as it

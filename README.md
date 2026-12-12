@@ -148,7 +148,7 @@ changes are in [CHANGELOG.md](CHANGELOG.md), and contributions are described in 
 ## Installation
 
 ```swift
-.package(url: "https://github.com/North-Zen/swift-terasering.git", from: "0.3.0"),
+.package(url: "https://github.com/North-Zen/swift-terasering.git", from: "0.4.0"),
 // then, in a target:
 .product(name: "Terasering", package: "swift-terasering"),
 ```
