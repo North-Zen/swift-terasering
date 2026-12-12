@@ -80,8 +80,8 @@ if first == 42 && last == 1 { /* ... */ }
   arena while a span is alive, for example by another call to the same actor during an `await`, stops the program
   instead of letting the span read another allocation's bytes (since 0.4.0; before, it did not stop). Rules on top:
   - never pass the stored arena (or pool) to an `async` function, and never call an `async` method of your own on it.
-    If that function holds no span and another call replaces the arena during its `await`, it uses freed memory: a
-    hole in Swift itself that no library can close (docs/SAFETY.md, "Known hole in Swift itself");
+    If that function holds no span and another call replaces the arena during its `await`, it uses freed memory. Only
+    a compiler change can close that (docs/SAFETY.md, "Open issue in the current Swift compiler");
   - do not hold an `ArenaSpan` across an `await` unless no other call can reset or replace the arena meanwhile;
   - do not count on the trap as control flow: it ends the process and cannot be caught. `arena.liveSpanCount` tells
     whether a `reset()` would trap; better, design the actor so that it cannot happen, with the pattern below.

@@ -108,6 +108,7 @@ Keep the arena in a local while it is in use. Never pass an arena or a pool that
   library does not provide.
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): measured comparisons and the cost of safe mode.
 - [docs/TESTING.md](docs/TESTING.md): tests, evidence, toolchains and platforms.
+- [docs/SWIFT-PLATFORM.md](docs/SWIFT-PLATFORM.md): what Swift 6.4 already offers, and when to use it instead.
 - [docs/STABILITY.md](docs/STABILITY.md): what 1.0.0 still needs.
 - [docs/RESULTS.md](docs/RESULTS.md): every measurement, with commands and toolchain versions.
 - [docs/COMPARISON.md](docs/COMPARISON.md), [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md),

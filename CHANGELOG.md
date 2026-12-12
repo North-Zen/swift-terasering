@@ -9,6 +9,8 @@ release is tagged. Before 1.0.0 the public API may change in any minor version.
 
 - README.md holds usage examples only. Explanations moved to docs/SAFETY.md (modes, conditions, known holes, limits),
   docs/PERFORMANCE.md (comparisons and cost) and docs/TESTING.md (evidence, tests, platforms).
+- docs/SWIFT-PLATFORM.md: what Swift 6.4 offers (SE-0524, SE-0527), the allocator decision in SE-0527, and when
+  to use the built in tools instead of this library.
 - Every marked code example in README.md and docs/USAGE.md is built and run by `scripts/check-doc-examples.sh`
   (in `verify.sh` and the macOS CI job), and the README's `from:` version must be the latest tag. It found that the
   USAGE example of 0.4.0 wrote through spans declared with `let`, which no longer compiles; fixed.
