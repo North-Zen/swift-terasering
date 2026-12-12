@@ -45,6 +45,10 @@ jobs:
         run: |
           [ -e /src ] || ln -s "$GITHUB_WORKSPACE" /src
           sh scripts/check-safety-compile.sh /src
+      - name: Command plugin terasering-check (refuses @preconcurrency import Terasering)
+        run: |
+          [ -e /src ] || ln -s "$GITHUB_WORKSPACE" /src
+          sh scripts/check-plugin.sh /src
       - name: Fuzz run (60 seconds, libFuzzer with AddressSanitizer)
         run: |
           [ -e /src ] || ln -s "$GITHUB_WORKSPACE" /src
@@ -76,6 +80,8 @@ jobs:
         run: sh scripts/check-safety-compile.sh
       - name: Code examples in README.md and docs/USAGE.md build and run
         run: sh scripts/check-doc-examples.sh
+      - name: Command plugin terasering-check (refuses @preconcurrency import Terasering)
+        run: sh scripts/check-plugin.sh
 
   api:
     name: Public API changes since the last tag (report only before 1.0.0)

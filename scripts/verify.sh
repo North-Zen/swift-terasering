@@ -27,6 +27,9 @@ step "Build and tests (this machine)"
 grep -E 'Test run with|error:|✘' /tmp/verify-tests.log | head -5
 [ $rc -eq 0 ] && ok "swift tests" || bad "swift tests (see /tmp/verify-tests.log)"
 
+step "Command plugin terasering-check (this machine)"
+sh ./scripts/check-plugin.sh >/tmp/verify-plugin.log 2>&1 && ok "plugin check" || { tail -8 /tmp/verify-plugin.log; bad "plugin check"; }
+
 step "Code examples in README.md and docs/USAGE.md (this machine)"
 sh ./scripts/check-doc-examples.sh >/tmp/verify-doc-examples.log 2>&1 && ok "doc examples" || { grep -E "FAIL|error:" /tmp/verify-doc-examples.log | head -8; bad "doc examples"; }
 
@@ -34,7 +37,7 @@ if [ $LINUX -eq 1 ]; then
   if ! command -v podman >/dev/null 2>&1 || ! podman info >/dev/null 2>&1; then
     bad "podman is not available or the machine is not running (start it with: podman machine start)"
   else
-    for s in asan-linux check-zero-arc check-safety-compile fuzz-linux; do
+    for s in asan-linux check-zero-arc check-safety-compile check-plugin fuzz-linux; do
       step "Linux: $s (swift:6.4.3 container)"
       podman run --rm -v "$PWD":/src:ro docker.io/library/swift:6.4.3 sh /src/scripts/$s.sh >/tmp/verify-$s.log 2>&1 \
         && ok "$s" || { tail -8 /tmp/verify-$s.log; bad "$s"; }

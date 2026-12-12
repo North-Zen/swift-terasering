@@ -100,7 +100,8 @@ print(try await Encoder().encode(count: 8))
 ```
 
 Keep the arena in a local while it is in use. Never pass an arena or a pool that an actor or a global stores to an
-`async` function, and do not write `@preconcurrency import Terasering`: [docs/SAFETY.md](docs/SAFETY.md) explains why.
+`async` function, and do not write `@preconcurrency import Terasering` (`swift package terasering-check` finds it in
+CI): [docs/SAFETY.md](docs/SAFETY.md) explains why.
 
 ## Documentation
 

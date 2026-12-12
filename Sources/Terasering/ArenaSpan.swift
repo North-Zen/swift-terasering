@@ -21,6 +21,7 @@
 ///
 /// The memory is not initialized: each value is whatever bytes the block held, which is why `Element` must be
 /// `FullyInhabited`.
+@available(swift, introduced: 6.0, message: "Terasering needs Swift 6 language mode: in Swift 5 mode the compiler does not stop two threads from sharing an arena or a pool (docs/SAFETY.md)")
 @safe public struct ArenaSpan<Element: FullyInhabited>: ~Copyable, ~Escapable {
     /// The live-span counter in the arena's block header.
     @usableFromInline internal let live: UnsafeMutablePointer<Int>
