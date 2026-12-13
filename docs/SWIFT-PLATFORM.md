@@ -54,6 +54,48 @@ Assessment: unlikely in the standard library within a few years, given the alloc
 that is a good outcome: Terasering will be compared with it under the same benchmarks and checks, and then either
 build on it or recommend it with a migration guide. Public APIs stay close to `Span` and `MutableSpan` so that such a move is a type change.
 
+What code against Terasering already has in common with the standard library (Measured, compile check
+`ok-standard-span-views`): code that reads and writes arena memory through `ArenaSpan.span` and `mutableSpan` takes
+the standard `Span` and `MutableSpan` types, and the same functions run unchanged on an `Array`'s views. Only the
+lines that create the arena and allocate from it name Terasering types.
+
+### What would be compared
+
+Each item is run on the same machine and toolchain for both, and recorded in [RESULTS.md](RESULTS.md):
+
+1. **Benchmarks.** The scratch loop and the handle loop of `Bench/` (`scripts/bench-linux.sh`), with a variant
+   written against the new type added next to the existing ones. Its validity step first: the new variant must show no
+   allocation per iteration, and the baselines must still allocate (`scripts/optimizer-watch.sh`). Then the time, same
+   rounds and iteration count as [RESULTS.md](RESULTS.md) section 15. If a real service is available, the per request
+   count and time of [MEASURING.md](MEASURING.md) as well.
+2. **Hot path proof.** The new type's allocation loop under `scripts/check-zero-arc.sh`: no reference counting and no
+   allocation in the loop.
+3. **Compile checks.** Each `fail-*`, `trap-*` and `known-hole-*` check in `scripts/compile-checks/`, rewritten for
+   the new type, to see which misuse it refuses at compile time, which it stops at run time, and which it lets through.
+4. **The guarantees in [SAFETY.md](SAFETY.md)**, one by one:
+   - a view cannot be used after a reset and cannot outlive its arena, for an arena in a local, an actor or a global
+     (the case the run-time live-span count covers);
+   - element types with invalid bit patterns are refused, and uninitialized memory cannot be read as such a type;
+   - an arena cannot be shared between threads, and moving it into a task is accepted;
+   - what happens in Swift 5 language mode and with `@preconcurrency import`;
+   - indices are checked, also under `-Ounchecked`;
+   - a fixed capacity with a typed error when it is used up, and no allocation after creation.
+5. **Fit.** The patterns of [USAGE.md](USAGE.md) (an arena across an `await`, the take-out pattern in an actor) and
+   the minimum Swift version and platforms each one needs.
+
+### The two outcomes
+
+- **Build on it.** If the new type meets the guarantees but lacks something Terasering users rely on (for example
+  the `Pool`, the typed `full` error, or the run-time check for actor storage), Terasering keeps its public API and
+  uses the new type underneath, in a patch or minor release with no breaking change. The comparison is published
+  with the release.
+- **Recommend it.** If the new type covers what Terasering users need, the docs say so first ([CHOOSING.md](CHOOSING.md)
+  and this page), and a migration guide shows each Terasering call next to its replacement. Code that works through
+  `span` and `mutableSpan` keeps its functions and changes only where the memory comes from. Terasering would
+  stay available for existing users and keep getting fixes.
+
+Which outcome applies is the owner's decision, made on the measured comparison (Assessment).
+
 ## Embedded and 32-bit
 
 Not built or tested (see [TESTING.md](TESTING.md)). Known questions, all Hypothesis:
