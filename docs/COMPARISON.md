@@ -31,7 +31,7 @@ that can be checked. The author of Terasering wrote the benchmark harness, so re
 | Pool growth | fixed capacity, no allocation after creation | grows by appending to an `Array` when no slot is free (the bounded and inline variants do not grow) |
 | Pool results | typed errors: `invalidHandle`, `stale`, `full` | `Optional`: a stale handle and an invalid handle both give `nil` |
 | Generations | 32 bit, wrap documented | 32 bit, wrap skips 0 |
-| Extra features | none | arena `rewind` and temporary scopes, virtual memory reservation, buffer arenas, bounded and inline pools, Embedded Swift support |
+| Extra features | since 0.5.5: a growing arena (`ChainedArena`), arenas and pools over caller memory, Embedded Swift builds; since 0.5.4: initialized allocation, `ArenaBank` | arena `rewind` and temporary scopes, virtual memory reservation, buffer arenas, bounded and inline pools, Embedded Swift support |
 | Specification and vectors | `SPEC.md` and 33 conformance cases | none that I looked for |
 
 ## Speed (Measured)
@@ -79,7 +79,7 @@ Terasering has advantages in these areas: speed in the two loops above, a compil
 memory after a reset, typed errors that tell the caller what went wrong, no allocation after creation, a permissive
 license, a lower minimum Swift version, a small footprint, and a specification with conformance vectors.
 
-core-swift has advantages in other areas: many more features (growth, rewind, scopes, virtual memory, Embedded Swift),
+core-swift has advantages in other areas: more features (rewind, scopes, virtual memory, bounded and inline pools),
 and it is part of a larger library, so adopting it gives you more than allocators. It is also more mature in the sense
 of scope, though I did not assess its quality.
 

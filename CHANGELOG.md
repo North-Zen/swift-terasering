@@ -3,6 +3,35 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
+## 0.5.5 (2026-12-13)
+
+Additive: code written against 0.5.4 compiles unchanged. Neither new feature changes the meaning of SPEC.md.
+
+### Added
+
+- `ChainedArena`, an arena that grows: when a request does not fit, it chains a new block (twice the size of the one
+  before, up to `maximumBlockCapacity`, and at least the request; `maximumCapacity` limits the total and gives `full`).
+  Blocks never move, so earlier spans stay valid. Safe mode only, with the same methods and element rules as `Arena`
+  (`allocate`, `allocate(repeating:)`, `allocateZeroed`, `allocateBytes`) and the same spans and live-span traps.
+  `reset()` keeps every block; `reset(keepingCapacity: false)` keeps only the first. Outside the specification:
+  `Arena` still has a fixed capacity. docs/USAGE.md, "When the size is not known in advance".
+- `Arena(region:)` and `Pool(capacity:region:)` (both `@unsafe`): an arena or a pool over memory the caller provides,
+  so the library obtains no memory at all (a target without a heap, a static buffer). The start is aligned for you;
+  the region must outlive the arena or pool, which never releases it. `Pool.regionByteCount(capacity:)` gives a size
+  that always fits. docs/USAGE.md, "Without a heap".
+- Embedded Swift: the library builds in Embedded mode, and on bare metal without a C library module it declares
+  `posix_memalign` and `free` itself (experimental feature `Extern`, enabled in Package.swift).
+  `scripts/check-embedded.sh` compiles for six bare metal targets (64-bit and 32-bit) and runs a smoke program, with
+  trap builds, on arm64 macOS and on wasm32 in node; it runs in `./scripts/verify.sh` and in the macOS CI job.
+  `ArenaBank` is not part of an Embedded build (no `Mutex` there).
+
+### Changed
+
+- `Arena` and `Pool` store whether they own their block (one byte; on 64-bit the stride of `Arena` goes from 16 to
+  24 bytes and that of `Pool` from 56 to 64).
+- `ArenaBank.giveBack` never keeps an arena over caller memory as a spare.
+- `ChainedArena` blocks have all 16 header bytes initialized also where `Int` is 4 bytes.
+
 ## 0.5.4 (2026-12-13)
 
 Additive: no existing API changes meaning, and code written against 0.5.3 compiles unchanged
