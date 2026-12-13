@@ -156,6 +156,72 @@ await work(arena)        // moved; using `arena` after this line does not compil
 `Arena` declares its `Sendable` conformance unavailable. Do not add `@unchecked Sendable` to it in your code: the
 compiler only warns, and the arena is not safe to share.
 
+## Several tasks or threads: one arena each, from an `ArenaBank`
+
+An `Arena` has no lock, and must not get one: its speed comes from having a single owner. Work that runs in several
+tasks or threads at once therefore gives each of them an arena of its own. `ArenaBank` (since the next release) keeps
+spare arenas and hands them out that way: it moves an arena out to one caller, and the caller moves it back. It never
+lends one, so no other task can reach an arena while it is out, and the compiler checks every span from it as it
+does for a local, also across an `await`.
+
+<!-- compile -->
+```swift
+import Terasering
+
+// 4 arenas of 64 KiB are created now; when all 4 are out, a new one is created (pass `limit:` to refuse instead).
+let bank = try ArenaBank(arenaCapacity: 64 * 1024, spares: 4)
+
+func checksum(_ id: UInt64, _ bank: ArenaBank) async throws(ArenaBankError<ArenaError>) -> UInt64 {
+    try await bank.withArena { (arena: inout Arena) async throws(ArenaError) -> UInt64 in
+        var values = try arena.allocate(UInt64.self, count: 256)   // this task's arena: nobody else writes here
+        for i in values.indices { values[i] = id &+ UInt64(i) }
+        await Task.yield()                                         // other tasks run, each with its own arena
+        var sum: UInt64 = 0
+        for i in values.indices { sum &+= values[i] }
+        return sum
+    }                                                              // the arena goes back, reset, also after an error
+}
+
+func run(_ bank: ArenaBank) async throws -> UInt64 {
+    try await withThrowingTaskGroup(of: UInt64.self) { group in
+        for id in 0..<16 { group.addTask { try await checksum(UInt64(id), bank) } }
+        return try await group.reduce(0, &+)
+    }
+}
+_ = try await run(bank)
+```
+
+- `withArena` takes an arena, runs the closure with it as an `inout` local, and gives it back afterwards, also when
+  the closure throws. The closure cannot keep a span (the result must be a value that can escape) and cannot hand the
+  arena to another task (an escaping closure cannot capture it). Its `async` form runs the closure in the caller's
+  isolation, so an actor's method can use it and still touch the actor's state; the arena stays a local of that call,
+  which is the take-out pattern of "Where the arena lives" without the bookkeeping.
+- `take()` and `giveBack(_:)` are the two steps on their own, for code that cannot be written as one closure, for
+  example a thread that keeps its arena for many jobs. `take()` returns the arena with `sending`, so it can move to
+  another task; `giveBack` consumes it, so using it afterwards does not compile.
+- `ArenaBank` is a `Sendable` class: share one bank between tasks and threads (store it in a `let`, pass it along).
+  A lock guards only its list of spare arenas, for the moment an arena is taken from or put on the list; the arenas
+  themselves are never locked.
+- Errors: `ArenaBankError.exhausted` when `limit` arenas are out (the bank never waits; retry, queue the work, or
+  raise the limit), `.outOfMemory` when a new arena cannot be created, `.body(error)` for an error the closure threw.
+- An arena that comes back is reset. It is kept if fewer than `spares` arenas are spare and its capacity is the
+  bank's; otherwise its block is released, so more returns than spares do not grow the bank.
+- Two arenas used in one closure (for example in one `#expect`) are tied together for the compiler, and giving one
+  of them back with `sending` while the other is still used no longer compiles. Read what you need into plain values
+  first.
+
+What is not supported:
+- One arena shared by several tasks or threads, with or without a bank. It stays refused by the compiler.
+- An `ArenaSpan` passed to another task: it belongs to the task whose arena it borrows.
+- Waiting for a free arena: `withArena` and `take()` throw `exhausted` at the limit instead.
+- An arena from `take()` that is never given back is released when its owner ends, but still counts against `limit`.
+  `withArena` cannot lose one. An arena that was not taken from the bank is counted as a return when it is given
+  back (keep each arena with its bank).
+- A bank for `Pool`. A `Pool` moves between tasks the same way (`sending`), one owner at a time.
+- The rule for an arena stored in an actor (never pass it to an `async` function; docs/SAFETY.md, "Open issue in the
+  current Swift compiler") still holds for an arena from a bank that you store in an actor. Keep it a local, or use
+  `withArena`.
+
 ## Ownership
 
 `Arena` and `Pool` are noncopyable. The block is released exactly once, when the owner ends. To end it earlier, use
