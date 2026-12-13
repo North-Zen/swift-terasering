@@ -1,7 +1,8 @@
 #!/bin/sh
 # One command that says whether a change is good to push.
 #
-#   ./scripts/verify.sh            local checks: repository rules, hook tests, build and all tests, doc examples
+#   ./scripts/verify.sh            local checks: repository rules, hook tests, build and all tests, doc examples,
+#                                  the Embedded Swift check (scripts/check-embedded.sh)
 #   ./scripts/verify.sh --linux    the same, plus the Linux checks (AddressSanitizer, the zero reference counting
 #                                  check, the compile checks, a 60 second fuzz run) in a swift:6.4.3 container with podman. Needs a running podman machine.
 #
@@ -33,6 +34,14 @@ sh ./scripts/check-plugin.sh >/tmp/verify-plugin.log 2>&1 && ok "plugin check" |
 step "Code examples in README.md and docs/USAGE.md (this machine)"
 sh ./scripts/check-doc-examples.sh >/tmp/verify-doc-examples.log 2>&1 && ok "doc examples" || { grep -E "FAIL|error:" /tmp/verify-doc-examples.log | head -8; bad "doc examples"; }
 
+step "Embedded Swift: bare metal compile, run on this Mac and on wasm32 (this machine)"
+sh ./scripts/check-embedded.sh >/tmp/verify-embedded.log 2>&1; rc=$?
+grep -E '^(SKIP|FAIL)' /tmp/verify-embedded.log | head -8
+if [ $rc -ne 0 ]; then bad "embedded check (see /tmp/verify-embedded.log)"
+elif grep -q '^SKIP' /tmp/verify-embedded.log; then
+  ok "embedded check (with skipped steps, listed above)"; skipped="${skipped:+$skipped }Embedded steps marked SKIP above."
+else ok "embedded check"; fi
+
 if [ $LINUX -eq 1 ]; then
   if ! command -v podman >/dev/null 2>&1 || ! podman info >/dev/null 2>&1; then
     bad "podman is not available or the machine is not running (start it with: podman machine start)"
@@ -44,7 +53,7 @@ if [ $LINUX -eq 1 ]; then
     done
   fi
 else
-  skipped="Linux checks (AddressSanitizer, zero reference counting, compile checks, 60 second fuzz run). Run with --linux, or rely on CI."
+  skipped="${skipped:+$skipped }Linux checks (AddressSanitizer, zero reference counting, compile checks, 60 second fuzz run). Run with --linux, or rely on CI."
 fi
 
 printf '\n'

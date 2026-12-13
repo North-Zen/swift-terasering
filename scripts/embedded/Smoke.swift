@@ -15,7 +15,7 @@ struct Point: FullyInhabited { var x: Int32; var y: Int32 }
 enum Direction: ArenaElement { case north, east, south, west }
 
 func check(_ ok: Bool, _ what: StaticString) {
-    if !ok { print("FAIL", terminator: " "); print(what); fatalError() }
+    if !ok { print("FAIL", terminator: " "); print(what); _ = fflush(nil); fatalError() }
 }
 
 /// Output to a pipe is buffered and a trap ends the program without writing the buffer, so a trap build flushes the
@@ -66,9 +66,10 @@ func initializedAllocation() throws(ArenaError) {
 }
 
 /// Arenas over caller memory: the library obtains nothing. The region is a local `InlineArray`, used at an aligned
-/// start and at a start one byte later, so that the alignment padding is used.
+/// start and at a start one byte later, so that the alignment padding is used. It is filled with 0xAB first, so that a
+/// header byte the arena does not set is seen (where `Int` is 4 bytes, the header is four of them).
 func arenaRegion() throws(ArenaError) {
-    var storage = InlineArray<160, UInt8>(repeating: 0)
+    var storage = InlineArray<160, UInt8>(repeating: 0xAB)
     var bytes = storage.mutableSpan
     try bytes.withUnsafeMutableBytes { (region: UnsafeMutableRawBufferPointer) throws(ArenaError) in
         for skip in 0..<2 {
@@ -114,14 +115,19 @@ func pool() throws(PoolError) {
 
 func poolRegion() throws(PoolError) {
     guard let needed = Pool<UInt64>.regionByteCount(capacity: 6) else { check(false, "region size"); return }
-    var storage = InlineArray<128, UInt8>(repeating: 0)
+    var storage = InlineArray<128, UInt8>(repeating: 0xAB)
     check(needed <= 127, "region size fits the storage")
     var bytes = storage.mutableSpan
     try bytes.withUnsafeMutableBytes { (region: UnsafeMutableRawBufferPointer) throws(PoolError) in
         var pool = try unsafe Pool<UInt64>(capacity: 6, region: UnsafeMutableRawBufferPointer(rebasing: region[1...]))
         var handles = InlineArray<6, PoolHandle<UInt64>>(repeating: PoolHandle(index: 0, generation: 0))
-        for i in 0..<6 { handles[i] = try pool.allocate(UInt64(i) &* 0x0101_0101_0101) }
-        check(try pool.get(handles[5]) == 5 &* 0x0101_0101_0101, "region pool get")
+        for i in 0..<6 { handles[i] = try pool.allocate(UInt64(i + 1) &* 0x0101_0101_0101) }
+        check(try pool.get(handles[5]) == 6 &* 0x0101_0101_0101, "region pool get")
+        // Slot 0 (the first value) must sit at the first address aligned to 16 from region[1], and the padding bytes
+        // before it must be untouched. (A test may look; a program must not touch the region while the pool lives.)
+        let first = unsafe 1 + Int((0 &- UInt(bitPattern: region.baseAddress! + 1)) & 15)
+        check(unsafe region.load(fromByteOffset: first, as: UInt64.self) == 0x0101_0101_0101, "region pool aligned")
+        for k in 1..<first { check(unsafe region[k] == 0xAB, "region pool padding untouched") }
         do throws(PoolError) {
             _ = try pool.allocate(0)
             check(false, "region pool full not reported")

@@ -98,11 +98,53 @@ Which outcome applies is the owner's decision, made on the measured comparison (
 
 ## Embedded and 32-bit
 
-Not built or tested (see [TESTING.md](TESTING.md)). Known questions, all Hypothesis:
-- the arena takes its block from `posix_memalign`, which a bare metal target may not have; an initializer that takes
-  a caller provided region would remove every allocation from the library;
-- some sizes and offsets assume a 64-bit target;
-- the tests use Swift Testing, which Embedded Swift does not provide.
+`scripts/check-embedded.sh` builds the library in Embedded Swift mode and runs a smoke program
+(`scripts/embedded/Smoke.swift`, which needs neither Swift Testing nor Foundation). It runs in `./scripts/verify.sh`
+and in the macOS CI job, and prints SKIP (and passes) on a toolchain without the embedded standard libraries.
+
+Measured (Swift 6.4.3 from swift.org, macOS 26.5, Apple M1 on AC power, node 24.13.0; `sh scripts/check-embedded.sh`
+and `sh scripts/check-embedded.sh -Onone`, both PASS):
+- Compiled, library and smoke program, with strict memory safety and warnings as errors, for arm64-apple-none-macho,
+  aarch64-none-none-elf and riscv64-none-none-eabi (64-bit) and armv7em-none-none-eabi, armv6m-none-none-eabi and
+  riscv32-none-none-eabi (32-bit). These are compiled only: nothing is linked or run for them.
+- Linked and run on arm64-apple-macos in Embedded mode (64-bit) and on wasm32-unknown-none-wasm in node (32-bit, over
+  an allocator that fills every block with 0xAB, because memory from a real allocator is not zeroed). The smoke program
+  checks `Arena` over its own block and over caller memory (at an aligned start and one byte past it), `Pool` the
+  same way, `ChainedArena` across two blocks and its `maximumCapacity`, initialized allocation (`Bool`, an enum, an
+  optional, zeroed memory), `full`, `stale` and the reset of each type. Three more builds of it must stop with a
+  trap: an index past the end of an `ArenaSpan`, and `Arena.reset()` and `ChainedArena.reset()` called through a
+  global while a span from it is alive. All pass at `-Osize` and at `-Onone`.
+- Each of those checks fails when its protection is removed (mutants of the reset and index checks, of the region
+  alignment padding of `Arena` and `Pool`, of the header zeroing of `Arena` and of `ChainedArena`'s blocks on
+  32-bit, and of a `deinit` that releases caller memory).
+
+What an Embedded build contains and needs:
+- `Arena`, `Pool`, `ChainedArena`, the spans and the element protocols. `ArenaBank` is left out of an Embedded build:
+  it needs `Mutex` from Synchronization, which the embedded standard library does not provide (Measured: "cannot
+  find 'Mutex' in scope", for the macOS host and the bare metal targets alike), and its `withArena` is async.
+- Memory: `Arena(capacity:)`, `Pool(capacity:)` and `ChainedArena` call `posix_memalign` and `free`. Where no C
+  library module can be imported (bare metal), `Sources/Terasering/Block.swift` declares the two functions with
+  `@_extern(c)`, which needs the experimental `Extern` feature (enabled in Package.swift); the program must link a C
+  library or provide them, as the Embedded Swift runtime itself asks. A program that provides no allocator at all
+  uses `Arena(region:)` and `Pool(capacity:region:)` (see [USAGE.md](USAGE.md#without-a-heap-an-arena-over-your-own-memory)),
+  and the library then never calls `posix_memalign`.
+- Build flags of the check: `-enable-experimental-feature Embedded`, `Extern` and `Lifetimes`, `-wmo`, Swift 6
+  language mode. A package that builds the library for an Embedded target needs the same three features.
+
+What differs on 32-bit and in a small build:
+- The arena header is 16 bytes whatever the size of `Int`: all 16 are zeroed at creation (before 0.5.3 only two
+  `Int`s were, which left the live-span count uninitialized where `Int` is 4 bytes; found by the wasm32 run). The
+  same holds for the 16-byte header of each `ChainedArena` block.
+- `Pool(capacity:)` accepts 1...4294967295 by the specification, but where `Int` is 32 bits wide the capacity is an
+  `Int`, so in effect at most `Int.max` (2147483647). Every step of the block size is computed with overflow checks,
+  so a capacity whose block does not fit in a 32-bit `Int` reports `outOfMemory` instead of trapping (Assessment, by
+  reading the code; no 32-bit test creates such a pool). Handle indices are compared as 64-bit values, so an index
+  above 2^31 reports `invalidHandle` instead of trapping.
+- Trap messages: in an Embedded build at `-Osize`, a trap stops the program without printing its message
+  (Measured on both run targets: only the trap itself). At `-Onone` the message is printed, for example
+  `Fatal error: Arena.reset() while an ArenaSpan from it is alive`. On the host, output to a pipe is buffered and a
+  trap loses what is still in the buffer; the smoke program flushes before each expected trap.
+- Not measured: speed, code size, and any real microcontroller (the bare metal targets are compiled, not run).
 
 ## Sources
 

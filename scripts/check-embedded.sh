@@ -12,18 +12,22 @@
 #    each block with 0xAB (memory from a real allocator is not zeroed). Skipped when node or wasm-ld is missing.
 #
 # Usage: check-embedded.sh [-Osize|-Onone|-O]     (default -Osize, the usual choice for a small target)
+# With TERASERING_EMBEDDED_REQUIRED=1 (set in CI) a skipped step fails the script instead.
 OPT=${1:--Osize}
+REQUIRED=${TERASERING_EMBEDDED_REQUIRED:-0}
+# Reports a step that cannot run here: a SKIP line, or a failure when the steps are required.
+skip() { if [ "$REQUIRED" = 1 ]; then echo "FAIL  $1 (required by TERASERING_EMBEDDED_REQUIRED=1)"; FAILED=1; else echo "SKIP  $1"; fi; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/scripts/use-swift-6.4.sh"
 TC=$(dirname "$(command -v swiftc)")
 swiftc --version 2>&1 | head -1
+FAILED=0
 if [ ! -e "$TC/../lib/swift/embedded/Swift.swiftmodule" ]; then
-  echo "SKIP  embedded checks: this toolchain has no embedded standard library ($TC/../lib/swift/embedded)"
-  exit 0
+  skip "embedded checks: this toolchain has no embedded standard library ($TC/../lib/swift/embedded)"
+  exit $FAILED
 fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-FAILED=0
 TRAPS="SMOKE_TRAP_INDEX SMOKE_TRAP_RESET SMOKE_TRAP_CHAINED_RESET"
 COMMON="-enable-experimental-feature Embedded -enable-experimental-feature Extern -enable-experimental-feature Lifetimes
   -swift-version 6 -wmo $OPT -strict-memory-safety -warnings-as-errors -parse-as-library"
@@ -61,7 +65,7 @@ done
 if [ "$(uname)" = Darwin ]; then
   echo "== run on this Mac (arm64-apple-macos, Embedded mode, $OPT)"
   d="$WORK/host"; T=arm64-apple-macos15; SDK="-sdk $(xcrun --sdk macosx --show-sdk-path)"
-  if [ "$(uname -m)" != arm64 ]; then echo "SKIP  run on this Mac (the embedded macOS library is arm64 only)"
+  if [ "$(uname -m)" != arm64 ]; then skip "run on this Mac (the embedded macOS library is arm64 only)"
   elif lib $T "$SDK" "$d" > "$d.log" 2>&1; then
     for define in "" $TRAPS; do
       exe="$d/smoke$define"
@@ -71,11 +75,12 @@ if [ "$(uname)" = Darwin ]; then
       else echo "FAIL  build arm64-apple-macos $define"; tail -20 "$d.log"; FAILED=1; fi
     done
   else echo "FAIL  build arm64-apple-macos"; tail -20 "$d.log"; FAILED=1; fi
+else skip "run on the host: only a macOS arm64 host is linked and run here"
 fi
 
 echo "== run on wasm32 (32-bit, $OPT)"
-if ! command -v node > /dev/null 2>&1; then echo "SKIP  run wasm32: node is not installed"
-elif [ ! -x "$TC/wasm-ld" ] || [ ! -x "$TC/clang" ]; then echo "SKIP  run wasm32: the toolchain has no wasm-ld or clang"
+if ! command -v node > /dev/null 2>&1; then skip "run wasm32: node is not installed"
+elif [ ! -x "$TC/wasm-ld" ] || [ ! -x "$TC/clang" ]; then skip "run wasm32: the toolchain has no wasm-ld or clang"
 else
   d="$WORK/wasm32"; T=wasm32-unknown-none-wasm
   if lib $T "" "$d" > "$d.log" 2>&1 && "$TC/clang" --target=wasm32-unknown-none -ffreestanding -nostdlib -O2 -c \

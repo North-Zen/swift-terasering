@@ -330,6 +330,59 @@ What is not supported:
 - Giving a block back while the arena lives, other than with `reset(keepingCapacity: false)`.
 - Sharing between tasks, as for `Arena`: `ChainedArena` is not `Sendable`, and `ArenaBank` hands out `Arena`s only.
 
+## Without a heap: an arena over your own memory
+
+`Arena(capacity:)` and `Pool(capacity:)` obtain their block with `posix_memalign`. On a target without a heap, or
+when the memory must come from a place the program chooses (a static buffer, a region set up by a linker script),
+create them over memory you provide instead. The library then obtains no memory at all: `Arena(region:)` and
+`Pool(capacity:region:)` (added after 0.5.4) place the header and the data inside the region, and never release it.
+
+<!-- compile -->
+```swift
+import Terasering
+
+// Memory the program owns: here 512 bytes of temporary (usually stack) memory; on a small target, often a global
+// buffer or a region the linker script sets aside.
+try withUnsafeTemporaryAllocation(byteCount: 512, alignment: 16) { region in
+    // The arena: the start is rounded up to 16, the first 16 bytes hold the header, the rest is capacity.
+    var arena = try unsafe Arena(region: UnsafeMutableRawBufferPointer(rebasing: region[0..<256]))
+    do {
+        var samples = try arena.allocate(Int16.self, count: 64)       // the same ArenaSpan as from Arena(capacity:)
+        samples[0] = -1
+        var ready = try arena.allocate(repeating: false, count: 8)    // initialized allocation works the same way
+        ready[7] = samples[0] < 0
+    }
+    arena.reset()
+
+    // The pool: Pool.regionByteCount(capacity:) is a size that always fits, whatever the region's start address.
+    let size = Pool<UInt32>.regionByteCount(capacity: 16)!          // 223 bytes here (208 + up to 15 of padding)
+    precondition(size == 223)
+    let poolRegion = UnsafeMutableRawBufferPointer(rebasing: region[256..<256 + size])
+    var pool = try unsafe Pool<UInt32>(capacity: 16, region: poolRegion)
+    let handle = try pool.allocate(42)
+    let value = try pool.get(handle)
+    precondition(value == 42)
+}   // the arena and the pool end here; the memory is still the program's
+```
+
+- Both initializers are `@unsafe`: the region must stay valid until the arena or pool ends, and nothing else may read,
+  write or reuse it in that time (in particular, not a second arena or pool). Under strict memory safety the call is
+  written `unsafe Arena(region:)`. Everything after creation is the same safe API as before: spans, handles,
+  `reset()`, the live-span traps, `full`.
+- Alignment is handled for you: the arena's data and the pool's elements start at the first address in the region
+  that is a multiple of 16 (or of the element's alignment, if larger, for a pool). Up to 15 bytes at the start may go
+  unused.
+- `Arena(region:)` throws `invalidArgument` if the region has no address or leaves no data byte after the padding and
+  the 16 header bytes; its `capacity` is what is left. `Pool(capacity:region:)` throws `invalidArgument` for a
+  capacity outside 1...4294967295, a region with no address, or a region too small for the pool after the padding.
+- An `ArenaBank` never keeps an arena over caller memory as a spare: `giveBack` lets it end instead, so the bank
+  never hands out memory the caller may have reused.
+- `ChainedArena` has no such initializer: it obtains a new block whenever it grows, which is the opposite of a fixed
+  region. On a target without a heap, use `Arena(region:)`.
+- On a bare metal Embedded Swift target the library builds without a C library module (it declares the two C
+  functions it needs itself), and `ArenaBank` is not part of that build. See
+  [SWIFT-PLATFORM.md](SWIFT-PLATFORM.md#embedded-and-32-bit) for what was built and run.
+
 ## Ownership
 
 `Arena` and `Pool` are noncopyable. The block is released exactly once, when the owner ends. To end it earlier, use
