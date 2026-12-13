@@ -25,6 +25,10 @@ exists, run:
 
   `sh scripts/optimizer-watch.sh docker.io/library/swift:<new version>`
 
+The workflow `.github/workflows/toolchain-watch.yml` does this once a week for the latest release and for the next
+and development snapshots, together with the tests, the zero reference counting check and the compile checks. A
+failure there is a warning to act on, not a broken build: see the comment at the top of that file.
+
 It runs only the validity step of `scripts/bench-linux.sh` (no timing) and prints, per toolchain, which variants
 allocate per iteration. It fails if a baseline that must allocate stopped allocating, or a Terasering variant (or
 another variant that must not allocate) started allocating. On a failure, record the result in `docs/RESULTS.md` and
