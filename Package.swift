@@ -15,7 +15,11 @@ let package = Package(
             path: "Sources/Terasering",
             // Lifetime dependencies (`@_lifetime`) are how the compiler ties a span to the arena it borrows from.
             // The feature is still experimental in Swift 6.4.3 (Measured: the build fails without it), see docs/STABILITY.md.
-            swiftSettings: [.enableExperimentalFeature("Lifetimes"), .strictMemorySafety()]
+            // `Extern` lets Block.swift declare `posix_memalign` and `free` with `@_extern(c)` for Embedded Swift on a
+            // target with no C library module (scripts/check-embedded.sh). It is used only in that build.
+            swiftSettings: [
+                .enableExperimentalFeature("Lifetimes"), .enableExperimentalFeature("Extern"), .strictMemorySafety(),
+            ]
         ),
         .plugin(
             name: "TeraseringCheck",

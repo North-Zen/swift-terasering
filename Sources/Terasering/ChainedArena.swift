@@ -140,8 +140,10 @@
         guard !overflow, let block = unsafe Block.allocate(byteCount: total, alignment: Block.minimumAlignment) else {
             return nil
         }
-        let words = unsafe block.bindMemory(to: Int.self, capacity: 2)
-        unsafe words[0] = 0
+        // All 16 header bytes are bound as Ints and set: 0, then the capacity. Where `Int` is 4 bytes the two words
+        // take 8 bytes and the other 8 are zeroed too, so no byte of the header is left uninitialized.
+        let words = unsafe block.initializeMemory(
+            as: Int.self, repeating: 0, count: blockHeaderBytes / MemoryLayout<Int>.stride)
         unsafe words[1] = capacity
         return unsafe block
     }

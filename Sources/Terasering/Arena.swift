@@ -1,6 +1,7 @@
 /// A bump allocator over one block of memory (specification section 3).
 ///
-/// The arena owns its block. The block is released exactly once, when the arena's life ends. The type is
+/// The arena owns its block. The block is released exactly once, when the arena's life ends. (An arena created with
+/// `init(region:)` works over memory the caller provides instead, and releases nothing.) The type is
 /// noncopyable, so there is one owner, a second release cannot be written, and the arena cannot be used
 /// after `consume`.
 ///
@@ -36,6 +37,9 @@
     @usableFromInline internal let base: UnsafeMutableRawPointer
     /// The number of data bytes, fixed at creation (the 16 bytes of header are not counted).
     public let capacity: Int
+    /// True when the arena obtained its block (`init(capacity:)`) and releases it when its life ends; false for an
+    /// arena over memory the caller provides (`init(region:)`), which releases nothing.
+    internal let ownsBlock: Bool
 
     /// The cursor lives in the block, so that allocation can go through a shared borrow of the arena. That is what
     /// lets several spans be alive at once while `reset` stays exclusive.
@@ -66,11 +70,35 @@
         unsafe block.initializeMemory(as: Int.self, repeating: 0, count: 16 / MemoryLayout<Int>.stride)
         unsafe self.base = unsafe block
         self.capacity = capacity
+        self.ownsBlock = true
+    }
+
+    /// Creates an arena over memory the caller provides, so that the library obtains no memory at all (for a target
+    /// without a heap, or memory placed by the caller). The region's start is rounded up to a multiple of 16, the
+    /// first 16 bytes from there hold the header, and every byte after them is data: `capacity` is
+    /// `region.count` minus the padding and the header. The arena works as one from `init(capacity:)`.
+    ///
+    /// Unsafe: the region must stay valid until the arena's life ends, and must not be read, written or used for
+    /// another arena or pool in that time. The arena never releases the region; what happens to it after the arena's
+    /// life ends is the caller's business.
+    /// - Throws: `invalidArgument` if the region has no address, or leaves no data byte after the alignment padding
+    ///   and the header.
+    @unsafe public init(region: UnsafeMutableRawBufferPointer) throws(ArenaError) {
+        guard let start = region.baseAddress else { throw .invalidArgument }
+        let padding = unsafe Block.padding(toAlign: start, to: Block.minimumAlignment)
+        // padding is at most 15, so padding + 16 cannot overflow; count - (padding + 16) cannot either (count >= 0).
+        let usable = region.count - (padding + 16)
+        guard usable > 0 else { throw .invalidArgument }
+        let block = unsafe start + padding
+        unsafe block.initializeMemory(as: Int.self, repeating: 0, count: 16 / MemoryLayout<Int>.stride)
+        unsafe self.base = unsafe block
+        self.capacity = usable
+        self.ownsBlock = false
     }
 
     deinit {
         if unsafe liveSpans.pointee != 0 { teraseringTrap("Arena ended while an ArenaSpan from it is alive") }
-        unsafe Block.release(base)
+        if ownsBlock { unsafe Block.release(base) }
     }
 
     /// Reserves `size` bytes at an offset that is a multiple of `align`, and returns the offset.
