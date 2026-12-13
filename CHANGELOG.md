@@ -3,6 +3,16 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
+## 0.5.3 (2026-12-13)
+
+### Fixed
+
+- On targets where `Int` is 4 bytes (32-bit), `Arena` left the live-span count in its block header uninitialized:
+  only the first 8 of the 16 header bytes were zeroed, and the count lives at byte 8. Depending on what the block
+  held before, `reset()` or the end of the arena could trap although no span was alive, or the count could wrap.
+  The whole header is now zeroed whatever the size of `Int`. Measured on wasm32 with a heap that fills new memory
+  with 0xAB: the old code failed the live-span check, the new code passes. On 64-bit targets nothing changes.
+
 ## 0.5.2 (2026-12-13)
 
 No change to the library code; documentation and benchmark only.

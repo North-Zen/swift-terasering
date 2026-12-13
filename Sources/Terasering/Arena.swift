@@ -60,8 +60,9 @@
         guard !overflow, let block = unsafe Block.allocate(byteCount: total, alignment: Block.minimumAlignment) else {
             throw .outOfMemory
         }
-        // The header is two Ints: the cursor and the live-span count.
-        unsafe block.bindMemory(to: Int.self, capacity: 2).initialize(repeating: 0, count: 2)
+        // The header is 16 bytes, all zeroed: the cursor at byte 0 and the live-span count at byte 8. They are
+        // bound as Ints, as many as fit in 16 bytes, so that the count is set to 0 also where `Int` is 4 bytes.
+        unsafe block.initializeMemory(as: Int.self, repeating: 0, count: 16 / MemoryLayout<Int>.stride)
         unsafe self.base = unsafe block
         self.capacity = capacity
     }
