@@ -17,6 +17,20 @@ implements it, and changes to the meaning of an operation belong in the specific
   The second one fails if the hot path starts to reference count or allocate (in either mode). The third checks what the
   compiler must accept and refuse for safe mode and for moving types between tasks (it also runs on macOS).
 
+## For each new Swift release
+
+The value claims in the docs compare Terasering with baselines that allocate on every iteration. A newer optimizer may
+remove those allocations, and then the comparison no longer holds. For each new Swift release, once its container image
+exists, run:
+
+  `sh scripts/optimizer-watch.sh docker.io/library/swift:<new version>`
+
+It runs only the validity step of `scripts/bench-linux.sh` (no timing) and prints, per toolchain, which variants
+allocate per iteration. It fails if a baseline that must allocate stopped allocating, or a Terasering variant (or
+another variant that must not allocate) started allocating. On a failure, record the result in `docs/RESULTS.md` and
+update the docs that cite the affected baseline (`docs/CHOOSING.md`, `docs/SWIFT-PLATFORM.md`, `README.md`) before
+the next release. Also run the compile checks and the zero reference counting check on the new image.
+
 ## Rules for this repository
 
 - English only. No em dashes or en dashes.

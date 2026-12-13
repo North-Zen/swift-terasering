@@ -7,6 +7,7 @@
 #   array must show counts that do not grow (a difference below 100 is start-up noise). So must the reused arrays and
 #   withTemporaryAllocation (SE-0524), which claim no allocation per iteration.
 # Step 2 (time): every variant, interleaved, release build. Indicative only: shared VM, no CPU pinning.
+# BENCH_VALIDITY_ONLY=1 runs step 1 only (used by scripts/optimizer-watch.sh) and ends with VALIDITY PASS or VALIDITY FAIL.
 set -u
 N=${1:-100000000}; RUNS=${2:-3}
 cd /src/Bench
@@ -34,6 +35,9 @@ for v in $VARIANTS; do
   echo "$v: mallocs 1 iter=$m1, 100000 iter=$m2 -> $verdict; $chk"
   echo "$chk" | grep -q ' ok$' || BAD=1
 done
+if [ "${BENCH_VALIDITY_ONLY:-0}" = 1 ]; then
+  [ $BAD -eq 0 ] && { echo "VALIDITY PASS"; exit 0; } || { echo "VALIDITY FAIL"; exit 1; }
+fi
 
 echo "== time ($N iterations, $RUNS runs, interleaved)"
 r=1
