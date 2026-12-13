@@ -45,8 +45,8 @@ error). Since 0.5.1 both are covered outside the library code:
   (Measured: `scripts/check-plugin.sh`, on macOS and Linux). `known-hole-preconcurrency-import` records that the
   compiler still accepts the import.
  Making the cursor and the count atomic would close it at a cost on
-every allocation; that is not done (Assessment: it would trade the main purpose of the library for code that opted out
-of the compiler's checks).
+every allocation; that is not done: measured, it made a safe-mode allocation about 25 times slower (0.83 to 21.0 ns
+per iteration, RESULTS.md section 19), more than `malloc` costs.
 
 ### Open issue in the current Swift compiler
 

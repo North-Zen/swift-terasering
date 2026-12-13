@@ -3,6 +3,47 @@
 All notable changes are listed here. The format follows Keep a Changelog. Versions follow semantic versioning once a
 release is tagged. Before 1.0.0 the public API may change in any minor version.
 
+## 0.5.4 (2026-12-13)
+
+Additive: no existing API changes meaning, and code written against 0.5.3 compiles unchanged
+(`ok-arena-span-source-compatible`).
+
+### Added
+
+- `ArenaBank`: spare arenas for work in several tasks or threads, one arena per caller. `withArena { arena in ... }`
+  (also `async`) moves an arena out to the closure and back, reset, also when the closure throws; `take()` and
+  `giveBack(_:)` are the two steps on their own. Optional `limit` (throws `ArenaBankError.exhausted`, never waits).
+  `Arena` stays without a lock; a `Mutex` from the toolchain's `Synchronization` module guards only the bank's list of
+  spares. See docs/USAGE.md, "Several tasks or threads".
+- `Arena.allocate(repeating:count:)`: every value is set before the span is returned, so element types with invalid
+  bit patterns can be used: `Bool`, enums, optionals and structs of them. They conform to the new protocol
+  `ArenaElement` (the library conforms `Bool`, the numeric types, `Optional` and `InlineArray`; a type of your own needs
+  one line). Costs time in proportion to the size, only for callers of this method.
+- `Arena.allocateZeroed(_:count:)` for `FullyInhabited` types.
+- `ArenaValues<Element: BitwiseCopyable>`, the span type; `ArenaSpan<Element: FullyInhabited>` is now a type alias of
+  it, so code written against `ArenaSpan` compiles unchanged.
+- `scripts/optimizer-watch.sh`: for one or more Swift container images, runs only the validity step of the baseline
+  benchmark and fails if a baseline that must allocate stopped allocating or a Terasering variant started allocating.
+  `scripts/bench-linux.sh` gained `BENCH_VALIDITY_ONLY=1`. CONTRIBUTING.md: run it for each new Swift release.
+- docs/MEASURING.md: how to find out whether allocation is your cost before adopting the library (Linux
+  `tools/malloc-count`, macOS `malloc_history`), linked from docs/CHOOSING.md.
+- docs/SWIFT-PLATFORM.md: what would be compared if Swift adds an arena, and the two outcomes.
+- Compile checks (50 in all): 11 for initialized allocation, 6 for `ArenaBank`, and `ok-standard-span-views` (code
+  that uses `span` and `mutableSpan` depends only on the standard `Span` and `MutableSpan`).
+
+### Security
+
+- Found: in a debug build, `allocate(_:count:)` accepts an `InlineArray` with a count of 2^32 or more and hands out a
+  region of the wrong size (since 0.5.0; release builds refuse it). The Swift run time treats such a type as the one
+  with the count modulo 2^32, so no library check can see it. Rule: never use such a count
+  (`known-hole-inline-array-count-of-2-to-the-32`). Counts below 2^32 are refused in every build.
+
+### Measured, not adopted
+
+- An atomic arena cursor and live-span count (RESULTS.md, section 19) would close the sharing hole of a client that
+  uses `@preconcurrency import`, but made a safe-mode allocation about 25 times slower (0.83 to 21.0 ns per
+  iteration), more than `malloc`. The `terasering-check` plugin remains the protection.
+
 ## 0.5.3 (2026-12-13)
 
 ### Fixed

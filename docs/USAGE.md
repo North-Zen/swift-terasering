@@ -215,7 +215,7 @@ compiler only warns, and the arena is not safe to share.
 ## Several tasks or threads: one arena each, from an `ArenaBank`
 
 An `Arena` has no lock, and must not get one: its speed comes from having a single owner. Work that runs in several
-tasks or threads at once therefore gives each of them an arena of its own. `ArenaBank` (since the next release) keeps
+tasks or threads at once therefore gives each of them an arena of its own. `ArenaBank` (since 0.5.4) keeps
 spare arenas and hands them out that way: it moves an arena out to one caller, and the caller moves it back. It never
 lends one, so no other task can reach an arena while it is out, and the compiler checks every span from it as it
 does for a local, also across an `await`.
