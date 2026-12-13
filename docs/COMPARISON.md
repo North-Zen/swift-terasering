@@ -25,7 +25,7 @@ that can be checked. The author of Terasering wrote the benchmark harness, so re
 | Minimum Swift | 6.2 | `swift-tools-version: 6.4` |
 | Structure | one small target, no dependencies, only Swift code | a large library (memory, collections, JSON, files and more) with a target written in another language; the memory types are a few of its parts |
 | Arena allocation result | `ArenaSpan` since 0.4.0, `MutableSpan` before (safe mode), or an offset (unsafe mode) | `UnsafeMutableBufferPointer?` |
-| Element types for typed allocation | `FullyInhabited` only (integers, floating point; `Bool`, enums and pointers are rejected because the memory is uninitialized) | any `BitwiseCopyable` type, so an uninitialized `Bool` or enum can be read |
+| Element types for typed allocation | uninitialized: `FullyInhabited` only (integers, floating point; `Bool`, enums and pointers are rejected because the memory is uninitialized); since 0.5.4, initialized with `allocate(repeating:count:)`: `ArenaElement` types (`Bool`, `Optional`, `InlineArray`, enums that opt in), so their memory is never read before it is written | any `BitwiseCopyable` type, so an uninitialized `Bool` or enum can be read |
 | Arena used after `reset` | safe mode: a compile error (checked, `scripts/check-safety-compile.sh`) | possible: the result is a raw buffer pointer |
 | Arena failure | typed errors: `invalidArgument`, `outOfMemory`, `full` | `nil` when full; a `precondition` stops the program on a bad alignment |
 | Pool growth | fixed capacity, no allocation after creation | grows by appending to an `Array` when no slot is free (the bounded and inline variants do not grow) |
@@ -76,7 +76,7 @@ author's private research repository.
 ## What this says (Assessment)
 
 Terasering has advantages in these areas: speed in the two loops above, a compile-time guarantee against using arena
-memory after a reset, typed errors that tell the caller what went wrong, no allocation after creation, a permissive
+memory after a reset, typed errors that tell the caller what went wrong, no allocation after creation (`Arena` and `Pool`; `ChainedArena` allocates when it grows), a permissive
 license, a lower minimum Swift version, a small footprint, and a specification with conformance vectors.
 
 core-swift has advantages in other areas: more features (rewind, scopes, virtual memory, bounded and inline pools),
