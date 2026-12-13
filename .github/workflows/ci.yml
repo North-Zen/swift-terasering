@@ -82,6 +82,13 @@ jobs:
         run: sh scripts/check-doc-examples.sh
       - name: Command plugin terasering-check (refuses @preconcurrency import Terasering)
         run: sh scripts/check-plugin.sh
+      - name: Embedded Swift (bare metal compile; run on arm64 macOS and on wasm32 with node)
+        env:
+          TERASERING_EMBEDDED_REQUIRED: "1"   # a skipped step fails here: this toolchain ships everything needed
+        run: |
+          node --version
+          sh scripts/check-embedded.sh
+          sh scripts/check-embedded.sh -Onone
 
   api:
     name: Public API changes since the last tag (report only before 1.0.0)

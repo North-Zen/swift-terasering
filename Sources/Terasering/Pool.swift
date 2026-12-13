@@ -21,7 +21,8 @@ public struct PoolHandle<Element: BitwiseCopyable>: Hashable, Sendable {
 ///
 /// The pool owns one block that holds the elements, the per-slot generation and occupied flag, and the free
 /// list. Creation is the only operation that allocates, and the block is released exactly once, when the
-/// pool's life ends. The type is noncopyable, so there is one owner and no use after `consume`.
+/// pool's life ends. (A pool created with `init(capacity:region:)` works over memory the caller provides instead,
+/// and releases nothing.) The type is noncopyable, so there is one owner and no use after `consume`.
 ///
 /// Free slots are reused in last in, first out order (specification section 4.4). All operations are O(1) except
 /// `init` and `reset`, which are O(capacity).
@@ -47,13 +48,17 @@ public struct PoolHandle<Element: BitwiseCopyable>: Hashable, Sendable {
 
     /// The number of slots, fixed at creation.
     public let capacity: Int
+    /// True when the pool obtained its block (`init(capacity:)`) and releases it when its life ends; false for a pool
+    /// over memory the caller provides (`init(capacity:region:)`), which releases nothing.
+    internal let ownsBlock: Bool
 
     /// The number of occupied slots.
     @inlinable public var count: Int { capacity - freeCount }
 
     /// Creates a pool with `capacity` slots. Slot 0 is the first to be allocated, then slot 1, and so on.
     /// - Throws: `invalidArgument` unless `capacity` is in 1...4294967295, `outOfMemory` if the memory
-    ///   cannot be obtained.
+    ///   cannot be obtained. Where `Int` is 32 bits wide the upper bound is in effect `Int.max` (2147483647), and the
+    ///   block for even a fraction of that does not fit in memory, so a large capacity reports `outOfMemory`.
     public init(capacity: Int) throws(PoolError) {
         guard Pool.isValidCapacity(capacity) else { throw .invalidArgument }
 
@@ -61,21 +66,56 @@ public struct PoolHandle<Element: BitwiseCopyable>: Hashable, Sendable {
         // Every step is checked, so a request that does not fit in `Int` reports `outOfMemory`
         // instead of trapping (this matters where `Int` is 32 bits wide).
         guard let layout = Pool.layout(capacity: capacity) else { throw .outOfMemory }
-        let generationsOffset = layout.generations
-        let occupiedOffset = layout.occupied
-        let freeStackOffset = layout.freeStack
-        let total = layout.total
-
-        let alignment = max(Block.minimumAlignment, MemoryLayout<Element>.alignment)
-        guard let block = unsafe Block.allocate(byteCount: total, alignment: alignment) else {
+        guard let block = unsafe Block.allocate(byteCount: layout.total, alignment: Pool.blockAlignment) else {
             throw .outOfMemory
         }
+        unsafe self.init(block: block, capacity: capacity, layout: layout, ownsBlock: true)
+    }
+
+    /// Creates a pool with `capacity` slots over memory the caller provides, so that the library obtains no memory at
+    /// all (for a target without a heap, or memory placed by the caller). The region's start is rounded up to the
+    /// block alignment (16, or the alignment of `Element` if larger), and the elements, generations, flags and free
+    /// list follow from there as in `init(capacity:)`. `Pool.regionByteCount(capacity:)` is the size of a region that
+    /// is always large enough, whatever its start address. The pool works as one from `init(capacity:)`.
+    ///
+    /// Unsafe: the region must stay valid until the pool's life ends, and must not be read, written or used for
+    /// another pool or arena in that time. The pool never releases the region.
+    /// - Throws: `invalidArgument` unless `capacity` is in 1...4294967295, if the region has no address, or if the
+    ///   pool does not fit in the region after the alignment padding.
+    @unsafe public init(capacity: Int, region: UnsafeMutableRawBufferPointer) throws(PoolError) {
+        guard Pool.isValidCapacity(capacity), let start = region.baseAddress,
+              let layout = Pool.layout(capacity: capacity) else { throw .invalidArgument }
+        let padding = unsafe Block.padding(toAlign: start, to: Pool.blockAlignment)
+        // padding < blockAlignment and layout.total fit in Int, but their sum may not: compare without adding.
+        guard padding <= region.count, layout.total <= region.count - padding else { throw .invalidArgument }
+        unsafe self.init(block: start + padding, capacity: capacity, layout: layout, ownsBlock: false)
+    }
+
+    /// The size in bytes of a region that `init(capacity:region:)` accepts for `capacity` slots, whatever the region's
+    /// start address (the pool itself plus the most alignment padding), or nil if `capacity` is not in 1...4294967295
+    /// or the size does not fit in `Int`. A region whose start is already aligned needs up to `blockAlignment - 1`
+    /// bytes less.
+    public static func regionByteCount(capacity: Int) -> Int? {
+        guard isValidCapacity(capacity), let layout = layout(capacity: capacity) else { return nil }
+        let (total, overflow) = layout.total.addingReportingOverflow(blockAlignment - 1)
+        return overflow ? nil : total
+    }
+
+    /// The alignment of the block's start: what the specification promises (16), or more if `Element` needs it.
+    internal static var blockAlignment: Int { max(Block.minimumAlignment, MemoryLayout<Element>.alignment) }
+
+    /// Binds the four regions of `block` and puts every slot on the free list.
+    @unsafe internal init(
+        block: UnsafeMutableRawPointer, capacity: Int,
+        layout: (generations: Int, occupied: Int, freeStack: Int, total: Int), ownsBlock: Bool
+    ) {
         unsafe self.base = unsafe block
         self.capacity = capacity
+        self.ownsBlock = ownsBlock
         unsafe self.elements = unsafe block.bindMemory(to: Element.self, capacity: capacity)
-        unsafe self.generations = unsafe (block + generationsOffset).bindMemory(to: UInt32.self, capacity: capacity)
-        unsafe self.occupied = unsafe (block + occupiedOffset).bindMemory(to: Bool.self, capacity: capacity)
-        unsafe self.freeStack = unsafe (block + freeStackOffset).bindMemory(to: UInt32.self, capacity: capacity)
+        unsafe self.generations = unsafe (block + layout.generations).bindMemory(to: UInt32.self, capacity: capacity)
+        unsafe self.occupied = unsafe (block + layout.occupied).bindMemory(to: Bool.self, capacity: capacity)
+        unsafe self.freeStack = unsafe (block + layout.freeStack).bindMemory(to: UInt32.self, capacity: capacity)
         self.freeCount = capacity
 
         unsafe generations.initialize(repeating: 0, count: capacity)
@@ -84,7 +124,7 @@ public struct PoolHandle<Element: BitwiseCopyable>: Hashable, Sendable {
     }
 
     deinit {
-        unsafe Block.release(base)
+        if ownsBlock { unsafe Block.release(base) }
     }
 
     /// Specification section 4.3: 1...4294967295 (the largest index must fit in a 32-bit handle).

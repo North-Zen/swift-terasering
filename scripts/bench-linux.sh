@@ -15,7 +15,7 @@ swift --version 2>&1 | head -1
 swift build -c release --scratch-path /tmp/bench-build > /tmp/bench-build.log 2>&1 || { cat /tmp/bench-build.log; exit 1; }
 BIN=/tmp/bench-build/release/Bench
 clang -shared -fPIC -O2 /src/tools/malloc-count/malloc-count.c -o /tmp/bench-malloc.so
-VARIANTS="scratch-terasering-safe scratch-terasering-unsafe scratch-malloc scratch-array scratch-array-reuse scratch-temporary-allocation scratch-class-escaping scratch-class-nonescaping handles-terasering-pool handles-hand-written-array handles-class-escaping handles-class-nonescaping"
+VARIANTS="scratch-terasering-safe scratch-terasering-unsafe scratch-terasering-chained scratch-terasering-chained-every-iteration scratch-malloc scratch-array scratch-array-reuse scratch-temporary-allocation scratch-class-escaping scratch-class-nonescaping handles-terasering-pool handles-hand-written-array handles-class-escaping handles-class-nonescaping"
 MUST_ALLOCATE="scratch-malloc scratch-array scratch-class-escaping handles-class-escaping"
 INFO_ONLY="scratch-class-nonescaping handles-class-nonescaping"
 

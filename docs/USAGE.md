@@ -278,6 +278,111 @@ What is not supported:
   current Swift compiler") still holds for an arena from a bank that you store in an actor. Keep it a local, or use
   `withArena`.
 
+## When the size is not known in advance: `ChainedArena`
+
+An `Arena` keeps the capacity it was created with, as the specification says. When the size of the work is not known
+in advance, `ChainedArena` (added after 0.5.4, outside the specification) grows instead: a request that does not fit
+in its current block gets a new block, chained to the others. Blocks never move, so every span handed out earlier
+stays valid.
+
+<!-- compile -->
+```swift
+import Terasering
+
+// First block 4 KiB; each new block doubles, up to 64 KiB each; never more than 1 MiB in all.
+var tokens = try ChainedArena(blockCapacity: 4096, maximumBlockCapacity: 64 * 1024, maximumCapacity: 1024 * 1024)
+for line in 0..<3 {
+    do {
+        var header = try tokens.allocate(UInt32.self, count: 4)          // an ArenaSpan<UInt32>, as from an Arena
+        header[0] = UInt32(line)
+        for _ in 0..<100 {
+            var chunk = try tokens.allocate(UInt64.self, count: 16)      // 128 bytes: new blocks as needed
+            chunk[0] = UInt64(header[0])                                 // `header` is still valid in an older block
+        }
+        var seen = try tokens.allocate(repeating: false, count: 64)      // Bool, enums, optionals: as on Arena
+        seen[3] = true
+    }                                                                    // the spans end here
+    tokens.reset()                // keeps every block: the next line obtains no new block
+}
+tokens.reset(keepingCapacity: false)   // releases every block but the first
+```
+
+- The same safe-mode methods as `Arena`, with the same element types and the same checks: `allocate(_:count:)`
+  (`FullyInhabited`), `allocate(repeating:count:)` (`ArenaElement`), `allocateZeroed(_:count:)` and
+  `allocateBytes(byteCount:alignment:)`. They return `ArenaSpan` / `ArenaValues`, borrowed from the chained arena:
+  the compiler refuses `reset()` while a span is alive, a span that outlives the arena, and moving the arena while a
+  span is alive; where it cannot see that (an arena stored in an actor or a global), `reset()` and the end of the
+  arena's life trap, also with `-Ounchecked`.
+- Block sizes: the first holds `blockCapacity` bytes; each new one holds twice the one before, up to
+  `maximumBlockCapacity` (`nil`, the default, for no cap; pass `blockCapacity` for blocks of one size), and at least
+  the request that made it. With `maximumCapacity`, a request that would need more bytes in all throws `full`;
+  without it, the system's refusal throws `outOfMemory`. A failed call changes nothing.
+- `reset()` keeps every block and starts again from the first; later requests use the kept blocks in order before a
+  new one is obtained. `reset(keepingCapacity: false)` releases every block but the first.
+- `used` counts the bytes handed out, padding included; the unused end of a block that a request did not fit in is
+  not counted. `capacity` is the bytes of all blocks held, and `blockCount` their number.
+- Cost: a request that fits in the current block is a plain bump, inlined into the caller; a request that needs
+  another block calls a function that is not inlined. Measured timings are in docs/RESULTS.md.
+
+What is not supported:
+- Unsafe mode: there is no `allocateOffset` or `unsafePointer(at:)`, because an offset counts from the start of one
+  block and a chained arena holds many.
+- Giving a block back while the arena lives, other than with `reset(keepingCapacity: false)`.
+- Sharing between tasks, as for `Arena`: `ChainedArena` is not `Sendable`, and `ArenaBank` hands out `Arena`s only.
+
+## Without a heap: an arena over your own memory
+
+`Arena(capacity:)` and `Pool(capacity:)` obtain their block with `posix_memalign`. On a target without a heap, or
+when the memory must come from a place the program chooses (a static buffer, a region set up by a linker script),
+create them over memory you provide instead. The library then obtains no memory at all: `Arena(region:)` and
+`Pool(capacity:region:)` (added after 0.5.4) place the header and the data inside the region, and never release it.
+
+<!-- compile -->
+```swift
+import Terasering
+
+// Memory the program owns: here 512 bytes of temporary (usually stack) memory; on a small target, often a global
+// buffer or a region the linker script sets aside.
+try withUnsafeTemporaryAllocation(byteCount: 512, alignment: 16) { region in
+    // The arena: the start is rounded up to 16, the first 16 bytes hold the header, the rest is capacity.
+    var arena = try unsafe Arena(region: UnsafeMutableRawBufferPointer(rebasing: region[0..<256]))
+    do {
+        var samples = try arena.allocate(Int16.self, count: 64)       // the same ArenaSpan as from Arena(capacity:)
+        samples[0] = -1
+        var ready = try arena.allocate(repeating: false, count: 8)    // initialized allocation works the same way
+        ready[7] = samples[0] < 0
+    }
+    arena.reset()
+
+    // The pool: Pool.regionByteCount(capacity:) is a size that always fits, whatever the region's start address.
+    let size = Pool<UInt32>.regionByteCount(capacity: 16)!          // 223 bytes here (208 + up to 15 of padding)
+    precondition(size == 223)
+    let poolRegion = UnsafeMutableRawBufferPointer(rebasing: region[256..<256 + size])
+    var pool = try unsafe Pool<UInt32>(capacity: 16, region: poolRegion)
+    let handle = try pool.allocate(42)
+    let value = try pool.get(handle)
+    precondition(value == 42)
+}   // the arena and the pool end here; the memory is still the program's
+```
+
+- Both initializers are `@unsafe`: the region must stay valid until the arena or pool ends, and nothing else may read,
+  write or reuse it in that time (in particular, not a second arena or pool). Under strict memory safety the call is
+  written `unsafe Arena(region:)`. Everything after creation is the same safe API as before: spans, handles,
+  `reset()`, the live-span traps, `full`.
+- Alignment is handled for you: the arena's data and the pool's elements start at the first address in the region
+  that is a multiple of 16 (or of the element's alignment, if larger, for a pool). Up to 15 bytes at the start may go
+  unused.
+- `Arena(region:)` throws `invalidArgument` if the region has no address or leaves no data byte after the padding and
+  the 16 header bytes; its `capacity` is what is left. `Pool(capacity:region:)` throws `invalidArgument` for a
+  capacity outside 1...4294967295, a region with no address, or a region too small for the pool after the padding.
+- An `ArenaBank` never keeps an arena over caller memory as a spare: `giveBack` lets it end instead, so the bank
+  never hands out memory the caller may have reused.
+- `ChainedArena` has no such initializer: it obtains a new block whenever it grows, which is the opposite of a fixed
+  region. On a target without a heap, use `Arena(region:)`.
+- On a bare metal Embedded Swift target the library builds without a C library module (it declares the two C
+  functions it needs itself), and `ArenaBank` is not part of that build. See
+  [SWIFT-PLATFORM.md](SWIFT-PLATFORM.md#embedded-and-32-bit) for what was built and run.
+
 ## Ownership
 
 `Arena` and `Pool` are noncopyable. The block is released exactly once, when the owner ends. To end it earlier, use

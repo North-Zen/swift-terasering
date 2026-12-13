@@ -700,6 +700,48 @@ Linux). The atomic build gave 0 overlaps, 0 foreign writes, an exact `used` and 
 The library keeps the plain cursor; the condition stays Swift 6 mode without `@preconcurrency import`, checked by the
 `terasering-check` plugin.
 
+## 20. `ChainedArena` fast path (0.5.5, 2026-12-13)
+
+Swift 6.4.3, Bench, release. Per iteration: reset, then 2 requests (8 and 16 bytes).
+
+- Linux container (aarch64, 6 CPUs, podman on an Apple M1, AC power), `sh scripts/bench-linux.sh 50000000 3`, runs 1
+  and 2: `scratch-terasering-safe` (Arena) 0.0425 to 0.043 s; `scratch-terasering-chained` (fits in the first block:
+  fast path only) 0.098 s; `scratch-terasering-chained-every-iteration` (the second request moves to a kept block
+  each iteration: the not-inlined path) 0.195 s. The third run was slower for every variant (VM noise) and is not
+  quoted. Validity: the malloc counts for 1 and 100000 iterations are equal for both chained variants (BENCH VALID).
+- macOS, Apple M1, 200000000 iterations, AC power: Arena safe 0.181 to 0.183 s, chained 0.381 to 0.386 s, chained
+  every iteration 0.795 to 0.819 s.
+- Reading (Assessment): the fast path is about 1 ns per iteration slower than Arena here: reset writes 4 header words
+  instead of 1, and the bump compares addresses against the block end. A first version that stored its settings next
+  to the header pointer (41 bytes) was about 10 times slower than Arena because each borrow copied the struct; the
+  type now stores one pointer.
+- Zero reference counting: `sh scripts/check-zero-arc.sh` (Linux container) PASS for the `chained` mode: equal counts
+  for 1 and 100000 iterations, no retain, release or allocation entry point in the hot function.
+- Mutants: 12, each caught by a compile check or a test (reset not `mutating`, an immortal span, wider element
+  constraints, `@unchecked Sendable`, no trap in `reset` or `deinit`, `precondition` under `-Ounchecked`, chaining into
+  the current block, `@unsafe` on `allocate`, state changed before a failing block request).
+
+## 21. Embedded Swift, 32-bit, and memory from the caller (0.5.5, 2026-12-13)
+
+**Command.** `sh scripts/check-embedded.sh` and `sh scripts/check-embedded.sh -Onone` (Swift 6.4.3 from swift.org,
+macOS 26.5, Apple M1 on AC power, node 24.13.0). Both print `EMBEDDED: PASS`.
+
+**Measured.** Library and smoke program compile with strict memory safety and warnings as errors for
+arm64-apple-none-macho, aarch64-none-none-elf, riscv64-none-none-eabi, armv7em-none-none-eabi, armv6m-none-none-eabi
+and riscv32-none-none-eabi (compile only). The smoke program runs and passes on arm64-apple-macos (Embedded, 64-bit)
+and on wasm32 in node (32-bit, with an allocator that fills blocks with 0xAB); three trap builds (span index,
+`Arena.reset` and `ChainedArena.reset` through a global while a span is alive) stop with status 133 on both, at -Osize
+and -Onone. At -Osize no trap message is printed; at -Onone it is. Mutants of the reset and index checks, of the region
+alignment padding (Arena, Pool), of the header zeroing (Arena region and ChainedArena blocks, on wasm32) and of a
+`deinit` that frees caller memory each make a check fail. `./scripts/verify.sh --linux` (ASan, zero reference counting,
+compile checks, fuzz) passes with the new `ownsBlock` field. Not measured: code size, real microcontrollers.
+
+**Speed with the `ownsBlock` field (Measured).** `sh scripts/bench-linux.sh 50000000 3` in the swift:6.4.3 container
+(aarch64, Apple M1; AC power at the start, battery by the end), 0.5.4 and 0.5.5 alternated, 2 rounds each, seconds per
+50000000 iterations: `scratch-terasering-safe` 0.0418 to 0.0426 (0.5.4) and 0.0419 to 0.0429 (0.5.5);
+`scratch-terasering-unsafe` 0.0428 to 0.0436 and 0.0430 to 0.0436; `handles-terasering-pool` 0.1249 to 0.1271 and
+0.1246 to 0.1269. No difference beyond run to run noise. BENCH VALID for all four runs.
+
 ## Not shown
 
 - Platforms examined: aarch64 Linux, x86_64 Linux and arm64 macOS. Not examined: Windows (unsupported), Android and WASI (the platform import exists, but nothing was built or run there), 32-bit targets. Swift 6.4.3 was tested for tests, call counts and disassembly, not for timing or perf. Timing and perf were measured on aarch64 only.

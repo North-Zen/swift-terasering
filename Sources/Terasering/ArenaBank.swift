@@ -1,3 +1,7 @@
+// Not part of an Embedded Swift build: `Mutex` (Synchronization) is not available there, and `withArena` is async
+// (Measured, Swift 6.4.3: "cannot find 'Mutex' in scope", for the macOS host and the bare metal targets alike, see
+// scripts/check-embedded.sh). `Arena`, `ChainedArena` and `Pool` need neither.
+#if !hasFeature(Embedded)
 import Synchronization
 
 /// Errors of `ArenaBank`. `Failure` is the error type of the closure given to `withArena`; `take()` uses `Never`.
@@ -128,12 +132,13 @@ extension ArenaBankError: Equatable where Failure: Equatable {}
         }
     }
 
-    /// Takes back an arena: resets it, and keeps it as a spare if there is room and its capacity is `arenaCapacity`;
-    /// otherwise releases its block. No span from it can be alive here: the compiler refuses to move an arena while a
-    /// span borrows it.
+    /// Takes back an arena: resets it, and keeps it as a spare if there is room, its capacity is `arenaCapacity` and it
+    /// owns its block; otherwise its life ends here (and it releases its block, if it owns one). An arena over caller
+    /// memory (`Arena(region:)`) is never kept, so the bank never hands out memory the caller may have reused. No span
+    /// from it can be alive here: the compiler refuses to move an arena while a span borrows it.
     public func giveBack(_ arena: consuming sending Arena) {
         arena.reset()
-        guard arena.capacity == arenaCapacity else {
+        guard arena.capacity == arenaCapacity, arena.ownsBlock else {
             state.withLock { list in if list.out > 0 { list.out -= 1 } }
             return
         }
@@ -183,3 +188,4 @@ internal struct Moving: ~Copyable, @unchecked Sendable {
         unsafe buffer.deallocate()
     }
 }
+#endif
