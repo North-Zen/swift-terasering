@@ -26,8 +26,9 @@
 /// `extension Arena: @unchecked @retroactive Sendable {}` overrides this with only a warning (Measured, Swift 6.2.3);
 /// do not do that.
 ///
-/// Both modes use the same cursor, so they can be mixed. Memory is not zeroed and not initialized, and elements
-/// are not destroyed: only trivial values belong in an arena.
+/// Both modes use the same cursor, so they can be mixed. Memory is not zeroed and not initialized, except by
+/// `allocate(repeating:count:)` and `allocateZeroed(_:count:)`, which pay for the writes; elements are never destroyed:
+/// only trivial values belong in an arena.
 @available(swift, introduced: 6.0, message: "Terasering needs Swift 6 language mode: in Swift 5 mode the compiler does not stop two threads from sharing an arena or a pool (docs/SAFETY.md)")
 @safe public struct Arena: ~Copyable {
     /// The block: 16 bytes of header (the cursor, then the number of live spans) followed by `capacity` bytes of data. The block start is
@@ -103,6 +104,43 @@
         let (size, overflow) = MemoryLayout<T>.stride.multipliedReportingOverflow(by: count)
         guard !overflow else { throw .full }
         let start = try bump(size: size, align: MemoryLayout<T>.alignment)
+        let pointer = unsafe (data + start).bindMemory(to: T.self, capacity: count)
+        return unsafe ArenaSpan(self, start: pointer, count: count)
+    }
+
+    /// Reserves room for `count` values of `T`, sets every one of them to `value`, and returns a span over them (an
+    /// `ArenaValues<T>`, which is `ArenaSpan<T>` when `T` is also `FullyInhabited`). The
+    /// memory is initialized, so `T` may have invalid bit patterns (`Bool`, an enum, an optional): it must conform to
+    /// `ArenaElement`, which is about a size the arena can trust, not about bit patterns. The writes cost time in
+    /// proportion to `count`, paid only by callers of this method. The span borrows the arena, as for
+    /// `allocate(_:count:)`.
+    /// - Throws: `invalidArgument` if `count` is not greater than 0, the alignment of `T` is above 16 (the current
+    ///   limit), or the compiler's size of `T` is known to be wrong (`ArenaElement.hasValidArenaLayout`); `full` if the
+    ///   request does not fit or its size overflows. A failed call leaves `used` unchanged and writes nothing.
+    @_lifetime(borrow self)
+    @inlinable public func allocate<T: ArenaElement>(repeating value: T, count: Int) throws(ArenaError) -> ArenaValues<T> {
+        guard count > 0, T.hasValidArenaLayout else { throw .invalidArgument }
+        let (size, overflow) = MemoryLayout<T>.stride.multipliedReportingOverflow(by: count)
+        guard !overflow else { throw .full }
+        let start = try bump(size: size, align: MemoryLayout<T>.alignment)
+        let pointer = unsafe (data + start).bindMemory(to: T.self, capacity: count)
+        unsafe pointer.initialize(repeating: value, count: count)
+        return unsafe ArenaValues(self, start: pointer, count: count)
+    }
+
+    /// Reserves room for `count` values of `type`, sets all their bytes to zero, and returns a span over them. Every
+    /// value is the one whose bits are all zero (0 for the integer and floating point types), which is a valid value
+    /// only because `T` is `FullyInhabited`; for a type such as a non-optional pointer, zero bits are not a valid value,
+    /// so there is no zeroed variant for `ArenaElement`. The writes cost time in proportion to the size. The span
+    /// borrows the arena, as for `allocate(_:count:)`.
+    /// - Throws: as `allocate(_:count:)`. A failed call leaves `used` unchanged and writes nothing.
+    @_lifetime(borrow self)
+    @inlinable public func allocateZeroed<T: FullyInhabited>(_ type: T.Type, count: Int) throws(ArenaError) -> ArenaSpan<T> {
+        guard count > 0, T.hasValidLayout else { throw .invalidArgument }
+        let (size, overflow) = MemoryLayout<T>.stride.multipliedReportingOverflow(by: count)
+        guard !overflow else { throw .full }
+        let start = try bump(size: size, align: MemoryLayout<T>.alignment)
+        unsafe (data + start).initializeMemory(as: UInt8.self, repeating: 0, count: size)
         let pointer = unsafe (data + start).bindMemory(to: T.self, capacity: count)
         return unsafe ArenaSpan(self, start: pointer, count: count)
     }

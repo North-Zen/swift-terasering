@@ -56,6 +56,62 @@ library checks the size and `allocate` throws `invalidArgument` for such a type 
 
 For other types use `allocateBytes(byteCount:alignment:)` and build the value yourself, or use unsafe mode.
 
+## Initialized memory: Bool, enums and optionals
+
+Two methods write every value before they return the span, so no uninitialized byte is ever read. They cost time in
+proportion to the size, and only callers of these two methods pay it; `allocate(_:count:)` stays as it is.
+
+- `allocate(repeating: value, count: n)` sets all `n` values to `value`. The type may have invalid bit patterns
+  (`Bool`, an enum, an optional, a struct of such values) and must conform to `ArenaElement`. The library conforms
+  `Bool`, the integer and floating point types, `Optional` and `InlineArray` (when their element conforms). A type of
+  your own needs one line.
+- `allocateZeroed(T.self, count: n)` sets all bytes to zero. It takes `FullyInhabited` types only: all zero bits are a
+  valid integer or floating point value, but not a valid value of every type (a non-optional pointer is never null),
+  so there is no zeroed variant for `Bool` or enums; use `allocate(repeating: false, count:)` instead.
+
+<!-- compile -->
+```swift
+import Terasering
+
+enum Direction { case north, east, south, west }
+extension Direction: ArenaElement {}   // your promise: no InlineArray of 4 GiB or more inside
+
+var arena = try Arena(capacity: 1024)
+do {
+    var visited = try arena.allocate(repeating: false, count: 64)        // ArenaValues<Bool>, all false
+    var heading = try arena.allocate(repeating: Direction.north, count: 64)
+    var parent = try arena.allocate(repeating: Int32?.none, count: 64)   // all nil
+    let distance = try arena.allocateZeroed(UInt32.self, count: 64)      // ArenaSpan<UInt32>, all 0
+    visited[5] = true
+    heading[5] = .east
+    parent[5] = 4
+    print(visited[5], heading[5], parent[5] ?? -1, distance[5])           // true east 4 0
+}
+arena.reset()
+```
+
+Uninitialized allocation does not change: `allocate(Bool.self, count:)` and `allocate(Direction.self, count:)` are
+still refused by the compiler (`fail-allocate-bool`, `fail-allocate-uninitialized-enum-still-refused`).
+
+**Why a protocol and not every `BitwiseCopyable` type.** The current Swift compiler computes the size of an
+`InlineArray` of 4 GiB or more modulo 2^32, and also the size of a type that contains one: an optional or a tuple of
+it is `BitwiseCopyable` and has a size of 1 (Measured, Swift 6.4.3), while its `nil` value can be made without
+touching the array. A region of that size would let safe code write past it. No generic code can tell such a size
+from a right one, so the arena takes `ArenaElement` types only: the library's own conformances check their sizes
+(`ok-huge-inline-array-refused-initialized`), a tuple cannot conform (`fail-allocate-repeating-tuple-with-huge-array`),
+and a conformance of your own is the promise above.
+
+**One case no check can see.** An `InlineArray` whose count is 2^32 or more is, at run time, the same type as the one
+whose count is that count modulo 2^32 (Measured, Swift 6.4.3: `InlineArray<4294967297, UInt8>` passed to a generic
+function is `InlineArray<1, UInt8>`). Where `allocate` is not specialized for the type, which in a debug build is
+always, it sees the small type and hands out its size. This holds for `allocate(_:count:)` as well, since 0.5.0
+(`known-hole-inline-array-count-of-2-to-the-32`). Never use an `InlineArray` with a count of 2^32 or more.
+
+**Span types.** A span of `Bool` is an `ArenaValues<Bool>`. `ArenaSpan<Element>` is now a type alias of
+`ArenaValues<Element>` for `FullyInhabited` elements, so code that names `ArenaSpan<T>` keeps compiling and keeps its
+meaning (`ok-arena-span-source-compatible`); `ArenaSpan<Int>` and `ArenaValues<Int>` are the same type. Everything in
+the next section applies to both names.
+
 ## ArenaSpan
 
 `allocate` and `allocateBytes` return an `ArenaSpan<Element>`: `count`, `indices`, a checked subscript (writing needs
