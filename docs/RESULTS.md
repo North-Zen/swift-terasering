@@ -736,6 +736,12 @@ alignment padding (Arena, Pool), of the header zeroing (Arena region and Chained
 `deinit` that frees caller memory each make a check fail. `./scripts/verify.sh --linux` (ASan, zero reference counting,
 compile checks, fuzz) passes with the new `ownsBlock` field. Not measured: code size, real microcontrollers.
 
+**Speed with the `ownsBlock` field (Measured).** `sh scripts/bench-linux.sh 50000000 3` in the swift:6.4.3 container
+(aarch64, Apple M1; AC power at the start, battery by the end), 0.5.4 and 0.5.5 alternated, 2 rounds each, seconds per
+50000000 iterations: `scratch-terasering-safe` 0.0418 to 0.0426 (0.5.4) and 0.0419 to 0.0429 (0.5.5);
+`scratch-terasering-unsafe` 0.0428 to 0.0436 and 0.0430 to 0.0436; `handles-terasering-pool` 0.1249 to 0.1271 and
+0.1246 to 0.1269. No difference beyond run to run noise. BENCH VALID for all four runs.
+
 ## Not shown
 
 - Platforms examined: aarch64 Linux, x86_64 Linux and arm64 macOS. Not examined: Windows (unsupported), Android and WASI (the platform import exists, but nothing was built or run there), 32-bit targets. Swift 6.4.3 was tested for tests, call counts and disassembly, not for timing or perf. Timing and perf were measured on aarch64 only.
