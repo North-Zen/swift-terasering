@@ -1,0 +1,59 @@
+name: Toolchain watch
+
+# Runs the library checks on newer Swift toolchains than the one CI pins, once a week and on demand. It never runs on
+# pull requests, so a broken snapshot does not block ordinary work. A failure here means one of:
+#   - a newer toolchain breaks a test or a safety guarantee: fix it before that toolchain is released;
+#   - a known hole in Swift itself was closed (scripts/compile-checks/known-hole-*.swift expect "compile" and fail
+#     when the compiler starts to refuse them): update docs/STABILITY.md, docs/SAFETY.md and docs/USAGE.md;
+#   - the optimizer changed what the benchmark baselines allocate: re-check the claims in docs/RESULTS.md.
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"   # Mondays 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks on ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - swift:latest                              # the latest release
+          - swiftlang/swift:nightly-6.5.x-noble       # the next release branch
+          - swiftlang/swift:nightly-main-noble        # the development branch
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain and machine
+        run: swift --version && uname -srm
+      - name: Tests (debug)
+        run: swift test
+      - name: Tests (release, with testing enabled)
+        run: swift test -c release -Xswiftc -enable-testing --scratch-path .build-release
+      - name: Zero reference counting check
+        run: |
+          ln -s "$GITHUB_WORKSPACE" /src
+          sh scripts/check-zero-arc.sh /src
+      - name: Compile checks, including the known holes in Swift itself
+        run: |
+          [ -e /src ] || ln -s "$GITHUB_WORKSPACE" /src
+          sh scripts/check-safety-compile.sh /src
+
+  optimizer:
+    name: Optimizer watch (benchmark baselines still allocate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validity step of the benchmark on each toolchain
+        env:
+          CONTAINER_ENGINE: docker
+        run: |
+          sh scripts/optimizer-watch.sh \
+            docker.io/library/swift:latest \
+            docker.io/swiftlang/swift:nightly-6.5.x-noble \
+            docker.io/swiftlang/swift:nightly-main-noble
