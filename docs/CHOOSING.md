@@ -7,7 +7,8 @@ here, [RESULTS.md](RESULTS.md)), Assessment (judgment), Hypothesis (not checked)
 ## 1. Measure first
 
 Count the allocations per request or per iteration, and find where the time goes. On Linux, `tools/malloc-count` is a
-preload shim that counts allocation calls; on macOS, the Allocations instrument does the same.
+preload shim that counts allocation calls; on macOS, `malloc_history` or the Allocations instrument does the same.
+[MEASURING.md](MEASURING.md) gives the exact commands.
 
 In the one real service measured so far, an actor based edge gateway, the largest cost was not allocation at all: a
 date formatter created on every cycle. Making it once took a cycle from 53.1 µs to 2.36 µs, and from 401 allocations

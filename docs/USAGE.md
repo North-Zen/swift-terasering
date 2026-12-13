@@ -56,6 +56,62 @@ library checks the size and `allocate` throws `invalidArgument` for such a type 
 
 For other types use `allocateBytes(byteCount:alignment:)` and build the value yourself, or use unsafe mode.
 
+## Initialized memory: Bool, enums and optionals
+
+Two methods write every value before they return the span, so no uninitialized byte is ever read. They cost time in
+proportion to the size, and only callers of these two methods pay it; `allocate(_:count:)` stays as it is.
+
+- `allocate(repeating: value, count: n)` sets all `n` values to `value`. The type may have invalid bit patterns
+  (`Bool`, an enum, an optional, a struct of such values) and must conform to `ArenaElement`. The library conforms
+  `Bool`, the integer and floating point types, `Optional` and `InlineArray` (when their element conforms). A type of
+  your own needs one line.
+- `allocateZeroed(T.self, count: n)` sets all bytes to zero. It takes `FullyInhabited` types only: all zero bits are a
+  valid integer or floating point value, but not a valid value of every type (a non-optional pointer is never null),
+  so there is no zeroed variant for `Bool` or enums; use `allocate(repeating: false, count:)` instead.
+
+<!-- compile -->
+```swift
+import Terasering
+
+enum Direction { case north, east, south, west }
+extension Direction: ArenaElement {}   // your promise: no InlineArray of 4 GiB or more inside
+
+var arena = try Arena(capacity: 1024)
+do {
+    var visited = try arena.allocate(repeating: false, count: 64)        // ArenaValues<Bool>, all false
+    var heading = try arena.allocate(repeating: Direction.north, count: 64)
+    var parent = try arena.allocate(repeating: Int32?.none, count: 64)   // all nil
+    let distance = try arena.allocateZeroed(UInt32.self, count: 64)      // ArenaSpan<UInt32>, all 0
+    visited[5] = true
+    heading[5] = .east
+    parent[5] = 4
+    print(visited[5], heading[5], parent[5] ?? -1, distance[5])           // true east 4 0
+}
+arena.reset()
+```
+
+Uninitialized allocation does not change: `allocate(Bool.self, count:)` and `allocate(Direction.self, count:)` are
+still refused by the compiler (`fail-allocate-bool`, `fail-allocate-uninitialized-enum-still-refused`).
+
+**Why a protocol and not every `BitwiseCopyable` type.** The current Swift compiler computes the size of an
+`InlineArray` of 4 GiB or more modulo 2^32, and also the size of a type that contains one: an optional or a tuple of
+it is `BitwiseCopyable` and has a size of 1 (Measured, Swift 6.4.3), while its `nil` value can be made without
+touching the array. A region of that size would let safe code write past it. No generic code can tell such a size
+from a right one, so the arena takes `ArenaElement` types only: the library's own conformances check their sizes
+(`ok-huge-inline-array-refused-initialized`), a tuple cannot conform (`fail-allocate-repeating-tuple-with-huge-array`),
+and a conformance of your own is the promise above.
+
+**One case no check can see.** An `InlineArray` whose count is 2^32 or more is, at run time, the same type as the one
+whose count is that count modulo 2^32 (Measured, Swift 6.4.3: `InlineArray<4294967297, UInt8>` passed to a generic
+function is `InlineArray<1, UInt8>`). Where `allocate` is not specialized for the type, which in a debug build is
+always, it sees the small type and hands out its size. This holds for `allocate(_:count:)` as well, since 0.5.0
+(`known-hole-inline-array-count-of-2-to-the-32`). Never use an `InlineArray` with a count of 2^32 or more.
+
+**Span types.** A span of `Bool` is an `ArenaValues<Bool>`. `ArenaSpan<Element>` is now a type alias of
+`ArenaValues<Element>` for `FullyInhabited` elements, so code that names `ArenaSpan<T>` keeps compiling and keeps its
+meaning (`ok-arena-span-source-compatible`); `ArenaSpan<Int>` and `ArenaValues<Int>` are the same type. Everything in
+the next section applies to both names.
+
 ## ArenaSpan
 
 `allocate` and `allocateBytes` return an `ArenaSpan<Element>`: `count`, `indices`, a checked subscript (writing needs
@@ -155,6 +211,72 @@ await work(arena)        // moved; using `arena` after this line does not compil
 
 `Arena` declares its `Sendable` conformance unavailable. Do not add `@unchecked Sendable` to it in your code: the
 compiler only warns, and the arena is not safe to share.
+
+## Several tasks or threads: one arena each, from an `ArenaBank`
+
+An `Arena` has no lock, and must not get one: its speed comes from having a single owner. Work that runs in several
+tasks or threads at once therefore gives each of them an arena of its own. `ArenaBank` (since 0.5.4) keeps
+spare arenas and hands them out that way: it moves an arena out to one caller, and the caller moves it back. It never
+lends one, so no other task can reach an arena while it is out, and the compiler checks every span from it as it
+does for a local, also across an `await`.
+
+<!-- compile -->
+```swift
+import Terasering
+
+// 4 arenas of 64 KiB are created now; when all 4 are out, a new one is created (pass `limit:` to refuse instead).
+let bank = try ArenaBank(arenaCapacity: 64 * 1024, spares: 4)
+
+func checksum(_ id: UInt64, _ bank: ArenaBank) async throws(ArenaBankError<ArenaError>) -> UInt64 {
+    try await bank.withArena { (arena: inout Arena) async throws(ArenaError) -> UInt64 in
+        var values = try arena.allocate(UInt64.self, count: 256)   // this task's arena: nobody else writes here
+        for i in values.indices { values[i] = id &+ UInt64(i) }
+        await Task.yield()                                         // other tasks run, each with its own arena
+        var sum: UInt64 = 0
+        for i in values.indices { sum &+= values[i] }
+        return sum
+    }                                                              // the arena goes back, reset, also after an error
+}
+
+func run(_ bank: ArenaBank) async throws -> UInt64 {
+    try await withThrowingTaskGroup(of: UInt64.self) { group in
+        for id in 0..<16 { group.addTask { try await checksum(UInt64(id), bank) } }
+        return try await group.reduce(0, &+)
+    }
+}
+_ = try await run(bank)
+```
+
+- `withArena` takes an arena, runs the closure with it as an `inout` local, and gives it back afterwards, also when
+  the closure throws. The closure cannot keep a span (the result must be a value that can escape) and cannot hand the
+  arena to another task (an escaping closure cannot capture it). Its `async` form runs the closure in the caller's
+  isolation, so an actor's method can use it and still touch the actor's state; the arena stays a local of that call,
+  which is the take-out pattern of "Where the arena lives" without the bookkeeping.
+- `take()` and `giveBack(_:)` are the two steps on their own, for code that cannot be written as one closure, for
+  example a thread that keeps its arena for many jobs. `take()` returns the arena with `sending`, so it can move to
+  another task; `giveBack` consumes it, so using it afterwards does not compile.
+- `ArenaBank` is a `Sendable` class: share one bank between tasks and threads (store it in a `let`, pass it along).
+  A lock guards only its list of spare arenas, for the moment an arena is taken from or put on the list; the arenas
+  themselves are never locked.
+- Errors: `ArenaBankError.exhausted` when `limit` arenas are out (the bank never waits; retry, queue the work, or
+  raise the limit), `.outOfMemory` when a new arena cannot be created, `.body(error)` for an error the closure threw.
+- An arena that comes back is reset. It is kept if fewer than `spares` arenas are spare and its capacity is the
+  bank's; otherwise its block is released, so more returns than spares do not grow the bank.
+- Two arenas used in one closure (for example in one `#expect`) are tied together for the compiler, and giving one
+  of them back with `sending` while the other is still used no longer compiles. Read what you need into plain values
+  first.
+
+What is not supported:
+- One arena shared by several tasks or threads, with or without a bank. It stays refused by the compiler.
+- An `ArenaSpan` passed to another task: it belongs to the task whose arena it borrows.
+- Waiting for a free arena: `withArena` and `take()` throw `exhausted` at the limit instead.
+- An arena from `take()` that is never given back is released when its owner ends, but still counts against `limit`.
+  `withArena` cannot lose one. An arena that was not taken from the bank is counted as a return when it is given
+  back (keep each arena with its bank).
+- A bank for `Pool`. A `Pool` moves between tasks the same way (`sending`), one owner at a time.
+- The rule for an arena stored in an actor (never pass it to an `async` function; docs/SAFETY.md, "Open issue in the
+  current Swift compiler") still holds for an arena from a bank that you store in an actor. Keep it a local, or use
+  `withArena`.
 
 ## Ownership
 

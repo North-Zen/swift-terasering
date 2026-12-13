@@ -1,5 +1,5 @@
 // expect: compile
-// KNOWN HOLE in Swift itself, not in Terasering (Swift 6.2.4 and 6.4.3; found 2026-12-12). An actor passes its stored
+// KNOWN HOLE in Swift itself (reported: swiftlang/swift#95425), not in Terasering (Swift 6.2.4 and 6.4.3; found 2026-12-12). An actor passes its stored
 // Arena as a `borrowing` argument to an async function; during that function's `await` another call to the actor
 // replaces the arena, which frees the old block, and the borrower then uses freed memory (AddressSanitizer:
 // heap-use-after-free). The same happens with any noncopyable type that owns memory, with no library involved:

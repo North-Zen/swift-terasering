@@ -603,6 +603,103 @@ Individual runs (s, for 100000000 iterations):
   `[UInt8]` was faster than the arena. The order depends on the work.
 - Not measured: `withTemporaryAllocation` with a large capacity, where it may use the heap.
 
+## 16. Initialized allocation, `ArenaValues` and `ArenaElement` (0.5.4, 2026-12-13)
+
+**Machine.** Apple M1, macOS 26.5, Swift 6.4.3, on battery (54% to 47%), Low Power Mode off.
+
+**Gates (Measured).** `sh scripts/test.sh`: 86 tests passed (branch alone); release build with `-enable-testing`: 82
+passed. `sh scripts/check-safety-compile.sh`: 43 PASS on the branch alone. `ok-huge-inline-array-refused-initialized`
+printed "optional refused, nested refused, zeroed refused, zeroed nested refused, count 2^32 refused, used 0, small ok".
+
+**Why not any `BitwiseCopyable` (Measured, -O).** The compiler treats types that contain an `InlineArray` of 4 GiB or
+more as `BitwiseCopyable` and reports a wrong size: `Optional<InlineArray<536870912, UInt64>>` and
+`(UInt8, InlineArray<536870912, UInt64>)` have size 1. No generic check can tell such a size from a right one, so the
+initializing path takes `ArenaElement` types only, and tuples are refused at compile time.
+
+**Source compatibility (Measured against 0.5.2).** Relaxing `ArenaSpan` itself broke an extension that used
+`Element.hasValidLayout` and a generic function that relied on the inferred `FullyInhabited` requirement. With
+`ArenaSpan` as a type alias of `ArenaValues`, both compile (`ok-arena-span-source-compatible`).
+
+**Type identity (Measured, -Onone and -O).** `InlineArray<4294967297, UInt8>.self` passed generically is `==`
+`InlineArray<1, UInt8>.self`. Unspecialized code cannot see the real count, so in a debug build `allocate(_:count:)`
+accepts a count of 2^32 or more (`known-hole-inline-array-count-of-2-to-the-32`).
+
+**Mutants.** Each new guard removed or weakened alone (9 mutants: the layout guards of both new methods, the `Optional`
+and `InlineArray` conformances, the zeroing, the initialization, the protocol of each method, the alias constraint)
+made a compile check or test fail. Not caught: removing only the "optional at least as large as the wrapped type" part,
+because the only type that would show it, `InlineArray<4294967295, UInt8>`, crashes the compiler's mangler.
+
+**Timing (Measured, release, 3 runs, ns per allocate plus reset, `UInt64` elements).**
+
+| Count | Uninitialized | Zeroed | Repeating 0 | `Bool` repeating (8 times the count) |
+| --: | --: | --: | --: | --: |
+| 16 | 0.66 | 2.84 | 2.84 | 3.02 |
+| 256 | 0.66 | 22.3 | 22.3 | 22.7 |
+| 4096 | 0.66 | 334 to 423 | 334 to 427 | 345 to 426 |
+
+The cost grows with the size, and the uninitialized path is unchanged.
+
+## 17. `ArenaBank`: one arena per task (0.5.4, 2026-12-13)
+
+Swift 6.4.3, macOS, Apple M1, on battery. `sh scripts/check-safety-compile.sh`: the six `*arena-bank*` checks pass
+(use after `giveBack`, `giveBack` while a span is alive, a span returned from `withArena`, the lent arena captured by
+a task, a taken arena used in two tasks: all refused; 32 tasks on one bank with a span across an `await`: 0 damaged).
+`sh scripts/test.sh --filter ArenaBank`: 13 tests pass, debug and release; `stressManyTasks` (64 tasks, 200 rounds
+each) and `stressManyThreads` (16 threads, 2000 rounds each) saw no arena out twice and no changed pattern. Mutants:
+handing the same arena twice, no reset on return, no limit check, no return after a throw, no return count: each fails
+the tests; `giveBack` borrowing instead of consuming fails two compile checks. Not measured: the speed of `take` and
+`giveBack`.
+
+## 18. Optimizer watch and allocation counting recipes (2026-12-13)
+
+**Optimizer watch (Measured, Linux aarch64 container on an Apple M1, Swift 6.4.3, on battery).**
+`sh scripts/optimizer-watch.sh` (validity step of section 9 only: the malloc counting shim, 1 and 100000 iterations):
+`scratch-malloc`, `scratch-array`, `scratch-class-escaping` and `handles-class-escaping` allocate 2.00 per iteration;
+both Terasering scratch variants, the pool, the hand-written array, the reused array and `withTemporaryAllocation`
+allocate 0.00; the two class-nonescaping variants 0.00 (allocation removed by the optimizer, information only). All
+checksums right. Mutant: swapping the roles of `scratch-malloc` and `scratch-array-reuse` made it report "started
+allocating" and "stopped allocating" and exit 1.
+
+**Allocation counting recipes for docs/MEASURING.md (Measured, a test program with one heap String per iteration).**
+Linux (swift:6.4.3 container): `LD_PRELOAD` of `tools/malloc-count` gave 94 and 1094 at 1 and 1001 iterations. macOS
+26.5, Command Line Tools only: `MallocStackLoggingNoCompact=1 leaks --fullStackHistory --outputGraph=... --atExit` then
+`malloc_history <graph> -allEvents | grep -c '^ALLOC'` gave 370 and 1369 at 1 and 1000 iterations. With
+`MallocStackLogging=1` or without `--fullStackHistory`, both runs gave the same count (139, 138): freed allocations are
+not kept. `xctrace` not verified (needs Xcode).
+
+**Compile check `ok-standard-span-views` (Measured, Swift 6.4.3, macOS and Linux): PASS.**
+
+## 19. Cost of an atomic arena cursor (2026-12-13)
+
+**Question.** A client that opts out of the compiler's thread checks (`@preconcurrency import Terasering`) can let two
+threads allocate from one arena. What would an atomic cursor and live-span count cost?
+
+**Prototype** (branch `agent/d2`, not merged): the two header words as `Atomic<Int>` (Synchronization module), the
+cursor moved by a relaxed compare and exchange loop (offsets as in the specification), the count changed by a relaxed
+add and a releasing subtract.
+
+**Command.** `podman run --rm -v "$PWD":/src:ro docker.io/library/swift:6.4.3 sh /src/experiments/atomic-arena/bench-ab-linux.sh 100000000 7`
+on the prototype branch (Linux aarch64 container on an Apple M1, Swift 6.4.3, on battery, Low Power Mode off). Both
+builds come from the same tree, with and without the experiment flag, run alternately. Checksums right, no allocation
+per iteration in either build.
+
+| Variant (ns per iteration, 7 rounds) | Current mean (min..max) | Atomic mean (min..max) |
+| :-- | --: | --: |
+| `scratch-terasering-safe` | 0.832 (0.816..0.844) | 20.997 (20.456..21.158) |
+| `scratch-terasering-unsafe` | 0.855 (0.836..0.860) | 4.285 (4.217..4.316) |
+| `handles-terasering-pool` (unchanged) | 2.560 (2.502..2.695) | 2.564 (2.509..2.697) |
+
+On macOS (inline atomic instructions instead of Linux's outline calls) the atomic build was also several times slower
+(safe 26.6 ns against 2.3 ns; noisy, timed with process start).
+
+**Stress** (8 tasks, 800000 spans, `@preconcurrency import`): the current arena gave 590249 to 633786 overlapping
+spans, 679 to 1370 spans with another task's writes, and a final live-span count of -4 to 29 (3 runs each on macOS and
+Linux). The atomic build gave 0 overlaps, 0 foreign writes, an exact `used` and a count of 0.
+
+**Reading (Assessment).** Atomics close the hole, but make a safe allocation cost more than `malloc` did in section 15.
+The library keeps the plain cursor; the condition stays Swift 6 mode without `@preconcurrency import`, checked by the
+`terasering-check` plugin.
+
 ## Not shown
 
 - Platforms examined: aarch64 Linux, x86_64 Linux and arm64 macOS. Not examined: Windows (unsupported), Android and WASI (the platform import exists, but nothing was built or run there), 32-bit targets. Swift 6.4.3 was tested for tests, call counts and disassembly, not for timing or perf. Timing and perf were measured on aarch64 only.

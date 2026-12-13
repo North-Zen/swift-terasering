@@ -45,10 +45,12 @@ error). Since 0.5.1 both are covered outside the library code:
   (Measured: `scripts/check-plugin.sh`, on macOS and Linux). `known-hole-preconcurrency-import` records that the
   compiler still accepts the import.
  Making the cursor and the count atomic would close it at a cost on
-every allocation; that is not done (Assessment: it would trade the main purpose of the library for code that opted out
-of the compiler's checks).
+every allocation; that is not done: measured, it made a safe-mode allocation about 25 times slower (0.83 to 21.0 ns
+per iteration, RESULTS.md section 19), more than `malloc` costs.
 
 ### Open issue in the current Swift compiler
+
+Reported upstream as swiftlang/swift#95425 (2026-12-13).
 
 Measured, Swift 6.2.4 and 6.4.3. An actor (or a global actor) that passes its stored
 `Arena` or `Pool` as an argument to an `async` function, and replaces or destroys it in another call while that
@@ -94,3 +96,25 @@ memory access.
 - Growth. Capacity is fixed at creation.
 - Generation wrap: a pool handle can name another value only after the 32-bit generation of its slot wraps,
   after 4294967296 frees of that single slot.
+
+## Several tasks or threads (`ArenaBank`)
+
+An `Arena` stays without a lock. Parallel work uses one arena per task, which `ArenaBank` hands out by moving it
+(`take()`, `withArena`) and takes back by moving it again (`giveBack(_:)`). Measured, Swift 6.4.3 on macOS
+(`scripts/check-safety-compile.sh`, the `*arena-bank*` checks): the compiler refuses using an arena after
+`giveBack`, refuses `giveBack` while a span from the arena is alive, refuses returning a span out of `withArena`,
+refuses capturing the lent arena in a task, and refuses using a taken arena in two tasks; a program in which 32 tasks
+use one bank, each with a span across an `await`, compiles and finds no value changed by another task. Measured, the
+tests `stressManyTasks` (64 tasks, 200 rounds each) and `stressManyThreads` (16 threads, 2000 rounds each): no arena
+was out twice and no pattern was changed; a bank changed to hand out the same arena twice fails those tests (and the
+live-span trap stops it), see the report of the change.
+
+Why `giveBack` cannot trap on its `reset()`: the arena is consumed, and the compiler refuses to consume an arena
+while a span borrows it (Measured: `fail-arena-bank-give-back-while-span-alive`). The one way around that is the
+open compiler issue above (an arena stored in an actor and borrowed across an `await`), which a bank does not add.
+
+The bank's own list of spare arenas is guarded by a `Mutex` from the toolchain's `Synchronization` module (not a
+package dependency). The arenas cross into the lock's closure through an internal wrapper declared
+`@unchecked Sendable`, because the compiler cannot follow the move of a noncopyable value into that closure
+(Assessment: sound, since an arena is noncopyable and its block is reachable only through it, so a move is a
+transfer).

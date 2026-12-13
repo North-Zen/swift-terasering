@@ -19,10 +19,18 @@
 /// `Span` (`span`) for code that takes those. A borrowed view cannot outlive the `ArenaSpan`, and a write cannot
 /// happen while a `Span` view is alive.
 ///
-/// The memory is not initialized: each value is whatever bytes the block held, which is why `Element` must be
-/// `FullyInhabited`.
+/// `ArenaSpan<Element>` is the name for a `FullyInhabited` element type and `ArenaValues<Element>` the name for any
+/// element type; both name the same type (`ArenaSpan` is a type alias), so `ArenaSpan<Int>` and `ArenaValues<Int>` are
+/// interchangeable. The arena only makes spans whose memory is safe to read: `allocate(_:count:)` does not initialize
+/// the memory and takes `FullyInhabited` types; `allocateZeroed(_:count:)` takes `FullyInhabited` types too;
+/// `allocate(repeating:count:)` initializes every value and takes `ArenaElement` types (`Bool`, enums, optionals).
+///
+/// Why two names: up to 0.5.2 the type was `ArenaSpan<Element: FullyInhabited>`. Code that mentions `ArenaSpan<T>`
+/// without stating `T: FullyInhabited` gets that requirement from the type, and relies on it (Measured, Swift 6.4.3: an
+/// `extension ArenaSpan` that reads `Element.hasValidLayout`, or a function taking `ArenaSpan<T>` that calls
+/// `allocate(T.self, count:)`, stops compiling when the constraint is relaxed). The alias keeps that code compiling.
 @available(swift, introduced: 6.0, message: "Terasering needs Swift 6 language mode: in Swift 5 mode the compiler does not stop two threads from sharing an arena or a pool (docs/SAFETY.md)")
-@safe public struct ArenaSpan<Element: FullyInhabited>: ~Copyable, ~Escapable {
+@safe public struct ArenaValues<Element: BitwiseCopyable>: ~Copyable, ~Escapable {
     /// The live-span counter in the arena's block header.
     @usableFromInline internal let live: UnsafeMutablePointer<Int>
     @usableFromInline internal let start: UnsafeMutablePointer<Element>
@@ -76,4 +84,10 @@
 
 /// An `ArenaSpan` belongs to the task that made it.
 @available(*, unavailable)
-extension ArenaSpan: Sendable {}
+extension ArenaValues: Sendable {}
+
+/// Memory from an `Arena` in safe mode whose element type is `FullyInhabited`: the result of `allocate(_:count:)`,
+/// `allocateZeroed(_:count:)` and `allocateBytes(byteCount:alignment:)`. The same type as `ArenaValues<Element>`; see
+/// there.
+@available(swift, introduced: 6.0, message: "Terasering needs Swift 6 language mode: in Swift 5 mode the compiler does not stop two threads from sharing an arena or a pool (docs/SAFETY.md)")
+public typealias ArenaSpan<Element: FullyInhabited> = ArenaValues<Element>
