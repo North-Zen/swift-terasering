@@ -38,6 +38,11 @@ Additive: no existing API changes meaning, and code written against 0.5.3 compil
   with the count modulo 2^32, so no library check can see it. Rule: never use such a count
   (`known-hole-inline-array-count-of-2-to-the-32`). Counts below 2^32 are refused in every build.
 
+### Reported upstream
+
+- The use-after-free of a noncopyable value borrowed from an actor across an `await` (`known-hole-borrowed-*`):
+  swiftlang/swift#95425. The `InlineArray` size wrap: a comment on swiftlang/swift#88550.
+
 ### Measured, not adopted
 
 - An atomic arena cursor and live-span count (RESULTS.md, section 19) would close the sharing hole of a client that

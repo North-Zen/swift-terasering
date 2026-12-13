@@ -50,6 +50,8 @@ per iteration, RESULTS.md section 19), more than `malloc` costs.
 
 ### Open issue in the current Swift compiler
 
+Reported upstream as swiftlang/swift#95425 (2026-12-13).
+
 Measured, Swift 6.2.4 and 6.4.3. An actor (or a global actor) that passes its stored
 `Arena` or `Pool` as an argument to an `async` function, and replaces or destroys it in another call while that
 function waits, makes the function use freed memory. This is not specific to Terasering: the same happens with any

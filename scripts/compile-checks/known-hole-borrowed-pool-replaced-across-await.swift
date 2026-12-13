@@ -1,5 +1,5 @@
 // expect: compile
-// KNOWN HOLE in Swift itself, the same as known-hole-borrowed-arena-replaced-across-await.swift, with a Pool: the
+// KNOWN HOLE in Swift itself (swiftlang/swift#95425), the same as known-hole-borrowed-arena-replaced-across-await.swift, with a Pool: the
 // actor's stored pool is borrowed by an async function, a reentrant call replaces it, and the borrower's `get` reads
 // freed memory. Only built, not run.
 import Terasering
