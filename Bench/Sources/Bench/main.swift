@@ -38,6 +38,45 @@ func scratchTerasering(_ n: Int) -> UInt64 {
     return sum
 }
 
+/// The same work with a `ChainedArena` whose first block holds 64 bytes, as the `Arena` above: every request fits, so
+/// this measures the fast path (a plain bump in the current block) against `Arena`.
+@inline(never)
+func scratchTeraseringChained(_ n: Int) -> UInt64 {
+    var sum: UInt64 = 0
+    guard var arena = try? ChainedArena(blockCapacity: 64) else { return 0 }
+    for i in 0..<n {
+        arena.reset()
+        do {
+            var a = try arena.allocate(UInt64.self, count: 1)
+            var b = try arena.allocate(UInt64.self, count: 2)
+            a[0] = UInt64(truncatingIfNeeded: i)
+            b[0] = UInt64(truncatingIfNeeded: i &* 3)
+            sum &+= keep(a[0]) &+ keep(b[0])
+        } catch { sum &+= 1_000_000_007 }
+    }
+    return sum
+}
+
+/// The same with a first block of 16 bytes: the second request does not fit and moves to the second block, which
+/// the first iteration obtained and `reset()` kept. This measures the chaining path (`@inline(never)`) taken in every
+/// iteration, without obtaining memory after the first.
+@inline(never)
+func scratchTeraseringChainedEveryIteration(_ n: Int) -> UInt64 {
+    var sum: UInt64 = 0
+    guard var arena = try? ChainedArena(blockCapacity: 16) else { return 0 }
+    for i in 0..<n {
+        arena.reset()
+        do {
+            var a = try arena.allocate(UInt64.self, count: 1)
+            var b = try arena.allocate(UInt64.self, count: 2)
+            a[0] = UInt64(truncatingIfNeeded: i)
+            b[0] = UInt64(truncatingIfNeeded: i &* 3)
+            sum &+= keep(a[0]) &+ keep(b[0])
+        } catch { sum &+= 1_000_000_007 }
+    }
+    return sum
+}
+
 @inline(never)
 func scratchTeraseringUnsafe(_ n: Int) -> UInt64 {
     var sum: UInt64 = 0
@@ -226,6 +265,8 @@ func handlesClassEscaping(_ n: Int) -> UInt64 {
 let variants: [(String, Bool, (Int) -> UInt64)] = [   // name, isScratch, function
     ("scratch-terasering-safe", true, scratchTerasering),
     ("scratch-terasering-unsafe", true, scratchTeraseringUnsafe),
+    ("scratch-terasering-chained", true, scratchTeraseringChained),
+    ("scratch-terasering-chained-every-iteration", true, scratchTeraseringChainedEveryIteration),
     ("scratch-malloc", true, scratchMalloc),
     ("scratch-array", true, scratchArray),
     ("scratch-array-reuse", true, scratchArrayReuse),

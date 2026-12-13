@@ -1,7 +1,8 @@
 #!/bin/sh
 # Pass/fail version of the zero-ARC check. Runs on Linux in a container with Swift, from a checkout whose root is
 # given as the first argument (default /src). Exit 0 only if all of these hold:
-#  Both modes are checked (the unsafe offsets and pointers, and the safe spans). For each, all of these hold:
+#  Three modes are checked (the unsafe offsets and pointers, the safe spans, and the safe spans of a ChainedArena whose
+#  second request chains a block in the first iteration only). For each, all of these hold:
 #  1. retain, release, bridge retain/release, allocObject and slowAlloc counts are equal for 1 and 100000 iterations
 #  2. the checksums are the expected ones (so the loop did its work and no error path ran)
 #  3. the disassembly of the hot function does not mention retain, release or allocation entry points
@@ -35,4 +36,5 @@ check_mode() {   # $1 = mode (unsafe|safe), $2 = pattern of the hot function's m
 }
 check_mode unsafe '7HotLoop3hot'
 check_mode safe   '7HotLoop7hotSafe'
+check_mode chained '7HotLoop10hotChained'
 [ "$fail" -eq 0 ] && echo "PASS" || { echo "FAILED"; exit 1; }
