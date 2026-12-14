@@ -105,6 +105,7 @@ CI): [docs/SAFETY.md](docs/SAFETY.md) explains why.
 
 ## Documentation
 
+- [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md): how the arena, the pool and the layers on top work, in diagrams.
 - [docs/USAGE.md](docs/USAGE.md): the API in more detail, element types, ownership, errors, renames.
 - [docs/SAFETY.md](docs/SAFETY.md): safe and unsafe mode, the conditions for the guarantees, known holes, what the
   library does not provide.
