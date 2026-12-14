@@ -16,7 +16,7 @@ no reference counting in the loops, typed errors, and release at a known point. 
 
 <!-- compile: manifest -->
 ```swift
-.package(url: "https://github.com/archmage-io/swift-terasering.git", .upToNextMinor(from: "0.5.5")),
+.package(url: "https://github.com/archmageio/swift-terasering.git", .upToNextMinor(from: "0.5.5")),
 // then, in a target:
 .product(name: "Terasering", package: "swift-terasering"),
 ```
