@@ -131,7 +131,7 @@ metadata (`memcpy@plt`, value witnesses). No retain, release, allocObject or mal
 
 ## 7. x86_64 Linux and CI (Measured)
 
-GitHub Actions run 48745621749 (https://github.com/North-Zen/swift-terasering/actions/runs/48745621749), runner
+GitHub Actions run 48745621749 (https://github.com/archmage-io/swift-terasering/actions/runs/48745621749), runner
 `ubuntu-latest`, kernel `Linux 7.0.0-1020-azure x86_64`, containers `swift:6.2` (Swift 6.2.4) and `swift:6.4.3`
 (Swift 6.4.3), target x86_64-unknown-linux-gnu, date 2026-12-11:
 
